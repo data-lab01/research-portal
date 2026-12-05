@@ -1,0 +1,37 @@
+# Research Computing Portal: HTTPS front door.
+# CADDY_TLS in .env: "internal" (Caddy's own certificate; browsers warn until it is trusted) or an e-mail
+# address (a free Let's Encrypt certificate; the server must be reachable from the internet on ports 80 and 443).
+{$PORTAL_HOST} {
+	tls {$CADDY_TLS}
+	encode zstd gzip
+
+	handle /dex/* {
+		reverse_proxy dex:5556
+	}
+	handle {
+		# the portal uses its own self-signed certificate on the private Docker network
+		reverse_proxy https://portal:443 {
+			header_up Host {host}
+			transport http {
+				tls_insecure_skip_verify
+				# long-running notebooks, terminals and file uploads
+				read_timeout 0
+				write_timeout 0
+			}
+		}
+	}
+	request_body {
+		max_size 10GB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	log {
+		output stdout
+		format console
+		level WARN
+	}
+}

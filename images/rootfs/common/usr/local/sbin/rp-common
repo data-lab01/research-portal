@@ -1,0 +1,24 @@
+#!/bin/bash
+# Research Computing Portal: helpers shared by the container roles (sourced by rp-entrypoint).
+log() { echo "[$(date +%H:%M:%S)] $ROLE: $*"; }
+
+wait_for_file() {   # wait_for_file <path> <what>
+  local i=0
+  until [ -s "$1" ]; do
+    [ $((i % 15)) = 0 ] && log "waiting for $2 ..."
+    sleep 2; i=$((i + 1))
+  done
+}
+
+accounts_loop() {   # keep accounts in sync (the admin tool also triggers an immediate sync)
+  while true; do /usr/local/sbin/rp-sync-accounts -v || true; sleep 15; done
+}
+
+start_munge() {
+  wait_for_file /etc/munge/munge.key "the munge key from the controller"
+  mkdir -p /run/munge /var/lib/munge /var/log/munge
+  chown munge:munge /run/munge /var/lib/munge /var/log/munge
+  chmod 0755 /run/munge
+  runuser -u munge -- /usr/sbin/munged --force
+  log "munge started"
+}

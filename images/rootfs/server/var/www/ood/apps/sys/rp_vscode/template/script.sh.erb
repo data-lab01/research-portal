@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Research Computing Portal: VS Code (code-server) session
+cd "${HOME}"
+export PASSWORD="${password}"
+export PATH="/opt/jupyter/bin:${PATH}"
+# sensible first-time settings (people can change them; existing settings are never overwritten)
+settings="${HOME}/.local/share/code-server/User/settings.json"
+if [ ! -f "${settings}" ]; then
+  mkdir -p "$(dirname "${settings}")"
+  cat > "${settings}" <<'JSON'
+{
+  "security.workspace.trust.enabled": false,
+  "chat.disableAIFeatures": true,
+  "workbench.startupEditor": "none",
+  "telemetry.telemetryLevel": "off",
+  "python.defaultInterpreterPath": "/opt/jupyter/bin/python"
+}
+JSON
+fi
+echo "Starting VS Code on ${host}:${port}"
+exec code-server --bind-addr "0.0.0.0:${port}" --auth password --disable-telemetry --disable-update-check \
+  --user-data-dir "${HOME}/.local/share/code-server" --extensions-dir "${HOME}/.local/share/code-server/extensions" \
+  "${HOME}"

@@ -1,0 +1,11 @@
+# NVIDIA GPU(s) on the compute node. Needs the NVIDIA driver and the NVIDIA Container Toolkit on the server.
+# Used automatically by ./manage.sh when NODE_GPUS in .env is more than 0.
+services:
+  node1:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, compute, utility]

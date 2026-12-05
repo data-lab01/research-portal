@@ -1,0 +1,11 @@
+---
+batch_connect:
+  template: "basic"
+script:
+  queue_name: "interactive"
+  native:
+    - "--cpus-per-task=<%= rp_cpus.to_i.clamp(1, 512) %>"
+    - "--mem=<%= rp_memory.to_i.clamp(1, 4096) %>G"
+<%- if defined?(rp_gpus) && rp_gpus.to_i > 0 -%>
+    - "--gres=gpu:<%= rp_gpus.to_i %>"
+<%- end -%>

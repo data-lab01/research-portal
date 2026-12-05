@@ -1,0 +1,8 @@
+---
+name: "JupyterLab"
+category: "Interactive Apps"
+subcategory: "Analysis"
+role: "batch_connect"
+icon: "fa://book"
+description: |
+  Notebooks in Python and R with the common data science packages (pandas, NumPy, SciPy, scikit-learn, matplotlib, statsmodels, tidyverse basics).

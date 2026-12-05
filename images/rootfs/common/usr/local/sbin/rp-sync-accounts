@@ -1,0 +1,18 @@
+#!/bin/bash
+# Research Computing Portal: make the portal's user accounts known to this container.
+# /accounts/{passwd,group,shadow} are written by the administration tool (rp) on the controller; this merges them
+# with the container's own system accounts (saved at build time as /etc/*.base). Safe to run at any time.
+set -euo pipefail
+A=/accounts
+[ -f "$A/passwd" ] || exit 0
+changed=0
+for f in passwd group shadow; do
+  src="$A/$f"; [ -f "$src" ] || continue
+  new=$(mktemp)
+  cat "/etc/$f.base" "$src" > "$new"
+  if ! cmp -s "$new" "/etc/$f"; then
+    if [ "$f" = shadow ]; then chmod 000 "$new"; else chmod 644 "$new"; fi
+    mv -f "$new" "/etc/$f"; changed=1
+  else rm -f "$new"; fi
+done
+[ "$changed" = 1 ] && [ "${1:-}" = -v ] && echo "rp-sync-accounts: accounts updated" || true

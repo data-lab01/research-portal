@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Sign in · Research Computing · {{ issuer }}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url .ReqPath "static/main.css" }}" rel="stylesheet">
+    <link href="{{ url .ReqPath "theme/styles.css" }}" rel="stylesheet">
+    <link rel="icon" href="{{ url .ReqPath "theme/favicon.png" }}">
+  </head>
+  <body class="theme-body">
+    <div class="theme-navbar">
+      <img class="theme-navbar__logo" src="{{ url .ReqPath logo }}" alt="">
+      <span class="rp-brand"><strong>Research Computing</strong><span>{{ issuer }}</span></span>
+    </div>
+    <div class="dex-container">

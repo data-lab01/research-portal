@@ -1,0 +1,23 @@
+<%# Research Computing Portal: the signed-in user's limits and current jobs %>
+<%
+  require "yaml"
+  limits = (YAML.load_file("/etc/rp/limits.yml") rescue {}) || {}
+  user = ENV["USER"].to_s
+  qos = `sacctmgr -n -P show assoc user=#{user} format=defaultqos 2>/dev/null`.split("\n").first.to_s.strip
+  qline = qos.empty? ? "" : `sacctmgr -n -P show qos #{qos} format=maxtrespu,maxwall,maxjobspu 2>/dev/null`.split("\n").first.to_s
+  tres, wall, jobs = qline.split("|")
+  running = `squeue -h -u #{user} -t running 2>/dev/null`.lines.count
+  pending = `squeue -h -u #{user} -t pending 2>/dev/null`.lines.count
+  pretty = ->(t) { t.to_s.split(",").map { |kv| k, v = kv.split("="); k = {"cpu"=>"CPUs", "mem"=>"memory", "gres/gpu"=>"GPUs"}[k] || k; "#{v} #{k}" }.join(", ") }
+%>
+<div class="card mb-3">
+  <div class="card-header"><strong>Your account</strong></div>
+  <div class="card-body small">
+    <p class="mb-2">Signed in as <code><%= user %></code><%= qos.empty? ? "" : " (#{qos})" %></p>
+    <p class="mb-2"><strong><%= running %></strong> running, <strong><%= pending %></strong> waiting
+      &middot; <a href="/pun/sys/dashboard/activejobs">see jobs</a></p>
+    <% unless tres.to_s.empty? %><p class="mb-1">At most <%= pretty.call(tres) %> at a time</p><% end %>
+    <% unless jobs.to_s.empty? %><p class="mb-1">Up to <%= jobs %> jobs at a time</p><% end %>
+    <p class="mb-0">Interactive sessions: up to <%= limits["interactive_max_hours"] || 8 %> hours</p>
+  </div>
+</div>

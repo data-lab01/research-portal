@@ -1,0 +1,25 @@
+#!/bin/sh
+# Copies the Research Computing Portal deployment kit out of this image (new install or upgrade):
+#   sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.0.0 get-kit
+# Your settings (.env), accounts and files are never touched. Replaced kit files are kept as <name>.previous;
+# your own files inside the kit folders (branding/logo.png, branding/welcome.md) are kept.
+set -e
+[ -d /kit ] || { echo "Mount a folder at /kit, e.g.:  sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.0.0 get-kit"; exit 1; }
+for f in /opt/research-portal/kit/* /opt/research-portal/kit/.env.example; do
+  n=$(basename "$f")
+  if [ -d "$f" ]; then
+    # folders (branding, docs) are merged: kit files are refreshed, your own files are kept
+    if [ -d "/kit/$n" ]; then echo "  updated $n/ (your own files in it are kept)"; else echo "  copied $n/"; fi
+    mkdir -p "/kit/$n"; cp -r "$f"/. "/kit/$n"/
+    continue
+  fi
+  if [ -e "/kit/$n" ]; then
+    if [ -f "$f" ] && cmp -s "$f" "/kit/$n"; then echo "  $n is up to date"; continue; fi
+    [ -f "/kit/$n" ] && cp "/kit/$n" "/kit/$n.previous" && echo "  updated $n (old version saved as $n.previous)" || echo "  updated $n"
+  else echo "  copied $n"; fi
+  rm -rf "/kit/$n"; cp -r "$f" "/kit/$n"
+done
+chmod +x /kit/install.sh /kit/manage.sh
+printf '\nResearch Computing Portal kit 1.0.0 is ready (packaged by Robert Bakyayita).\n'
+if [ -f /kit/.env ]; then printf 'Upgrade: compare .env with the new .env.example, then run:  sudo ./manage.sh update\n\n'
+else printf 'Next step -- run the installer on this server:\n\n    sudo bash <the folder you mounted>/install.sh\n\n'; fi

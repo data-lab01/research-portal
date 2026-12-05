@@ -1,0 +1,4 @@
+# Research Computing Portal: choose a free port and a one-time password for this session
+port=$(find_port "${host}")
+password="$(create_passwd 24)"
+export port password

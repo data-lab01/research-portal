@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Research Computing Portal: JupyterLab session
+cd "${HOME}"
+export PATH="/opt/jupyter/bin:${PATH}"
+export JUPYTER_RUNTIME_DIR="${TMPDIR:-/tmp}/jupyter-${USER}-${SLURM_JOB_ID:-$$}"
+echo "Starting JupyterLab on ${host}:${port}"
+exec jupyter lab --no-browser --ip=0.0.0.0 --port="${port}" \
+  --ServerApp.base_url="/node/${host}/${port}/" \
+  --IdentityProvider.token="${password}" \
+  --ServerApp.root_dir="${HOME}" \
+  --ServerApp.allow_origin='*' \
+  --ServerApp.trust_xheaders=True

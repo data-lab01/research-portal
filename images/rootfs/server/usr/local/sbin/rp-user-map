@@ -1,0 +1,16 @@
+#!/bin/bash
+# Research Computing Portal: map the signed-in e-mail address to the local account name (called by Open OnDemand).
+#   2024-B021-10123@umu.ac.ug -> u2024-b021-10123   (names must not start with a digit)
+#   gnamuli@umu.ac.ug         -> gnamuli
+# Only addresses in the university's domain are accepted, and only for existing accounts.
+# Open OnDemand passes the address URL-escaped (@ arrives as %40)
+raw=${1:-}
+email=$(printf '%b' "${raw//%/\\x}" | tr '[:upper:]' '[:lower:]')
+domain=$(cat /etc/rp/domain 2>/dev/null)
+[[ "$email" == *@"$domain" ]] || exit 1
+u=${email%@*}
+u=$(printf '%s' "$u" | tr -c 'a-z0-9._-' '-')
+[[ "$u" =~ ^[0-9] ]] && u="u$u"
+u=${u:0:32}
+getent passwd "$u" >/dev/null || exit 1
+printf '%s\n' "$u"

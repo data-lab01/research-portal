@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Research Computing Portal: RStudio Server session (runs as the signed-in user, no root needed)
+if [ ! -x /usr/lib/rstudio-server/bin/rserver ]; then
+  echo "RStudio Server is not installed on this compute node (it is only available for x86_64 servers)."
+  echo "Use JupyterLab with the R kernel, or VS Code, instead."
+  exit 1
+fi
+work="${PWD}"   # the session folder under ~/ondemand
+export RSTUDIO_PASSWORD="${password}"
+helper="${work}/rstudio-auth"
+cat > "${helper}" <<'HELPER'
+#!/usr/bin/env bash
+read -r given
+[ "$1" = "${USER}" ] && [ "${given}" = "${RSTUDIO_PASSWORD}" ] && exit 0
+exit 1
+HELPER
+chmod 700 "${helper}"
+mkdir -p "${work}/rstudio-db" "${work}/rstudio-data"
+printf 'provider=sqlite\ndirectory=%s\n' "${work}/rstudio-db" > "${work}/database.conf"
+python3 -c 'import uuid; print(uuid.uuid4())' > "${work}/secure-cookie-key"; chmod 600 "${work}/secure-cookie-key"
+export XDG_DATA_HOME="${HOME}/.local/share" XDG_CONFIG_HOME="${HOME}/.config"
+echo "Starting RStudio Server on ${host}:${port}"
+exec /usr/lib/rstudio-server/bin/rserver \
+  --www-address=0.0.0.0 --www-port="${port}" --www-root-path="/rnode/${host}/${port}/" \
+  --server-user="${USER}" --server-daemonize=0 --server-data-dir="${work}/rstudio-data" \
+  --auth-none=0 --auth-pam-helper-path="${helper}" --auth-encrypt-password=0 --auth-minimum-user-id=1000 \
+  --secure-cookie-key-file="${work}/secure-cookie-key" --database-config-file="${work}/database.conf" \
+  --rsession-which-r=/usr/bin/R

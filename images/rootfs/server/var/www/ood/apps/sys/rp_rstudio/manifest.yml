@@ -1,0 +1,8 @@
+---
+name: "RStudio"
+category: "Interactive Apps"
+subcategory: "Analysis"
+role: "batch_connect"
+icon: "fa://registered"
+description: |
+  RStudio Server for R: scripts, R Markdown and Quarto documents, plots and packages.

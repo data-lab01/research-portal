@@ -1,0 +1,29 @@
+--- a/src/common/env.c	2026-12-05 01:40:00.385936717 +0000
++++ b/src/common/env.c	2026-12-05 01:40:00.479839675 +0000
+@@ -2219,8 +2219,24 @@
+ 			_child_fn(&child_args);
+ 	} else {
+ 		if ((child = _clone_env_child(&child_args)) == -1) {
+-			fatal("clone: %m");
+-			return NULL;
++			/*
++			 * Containers (e.g. Docker without CAP_SYS_ADMIN) may
++			 * refuse new namespaces: fall back to fork as above.
++			 */
++			if (errno != EPERM) {
++				fatal("clone: %m");
++				return NULL;
++			}
++			warning("%s: cannot create pid/mnt namespaces (%m), falling back to fork",
++				__func__);
++			child_args.perform_mount = false;
++			child = fork();
++			if (child == -1) {
++				fatal("fork: %m");
++				return NULL;
++			}
++			if (child == 0)
++				_child_fn(&child_args);
+ 		}
+ 	}
+ #endif

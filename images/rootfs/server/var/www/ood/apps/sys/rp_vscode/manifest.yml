@@ -1,0 +1,8 @@
+---
+name: "VS Code"
+category: "Interactive Apps"
+subcategory: "Analysis"
+role: "batch_connect"
+icon: "fa://code"
+description: |
+  Visual Studio Code in the browser (code-server) for Python, R, C/C++, LaTeX and more, with a terminal.

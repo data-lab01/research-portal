@@ -1,0 +1,14 @@
+#!/bin/bash
+# Research Computing Portal: container entrypoint.  rp-entrypoint controller | node | portal
+set -euo pipefail
+ROLE=${1:?role: controller, node, portal or get-kit}
+[ "$ROLE" = get-kit ] && exec /usr/local/bin/get-kit
+. /usr/local/sbin/rp-common
+/usr/local/sbin/rp-sync-accounts || true
+accounts_loop &
+case "$ROLE" in
+  controller) exec /usr/local/sbin/rp-controller ;;
+  node)       exec /usr/local/sbin/rp-node ;;
+  portal)     exec /usr/local/sbin/rp-portal ;;
+  *) echo "unknown role $ROLE"; exit 1 ;;
+esac

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Research Computing Portal: compute node (slurmd) with SSH for the portal's shell.
+set -euo pipefail
+ROLE=node
+. /usr/local/sbin/rp-common
+
+# SSH host keys are kept in a volume, so the portal's shell trusts this node across restarts
+mkdir -p /etc/ssh/rp-keys
+[ -f /etc/ssh/rp-keys/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/rp-keys/ssh_host_ed25519_key
+cat > /etc/ssh/sshd_config.d/10-rp.conf <<CONF
+HostKey /etc/ssh/rp-keys/ssh_host_ed25519_key
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+UsePAM no
+X11Forwarding no
+PrintMotd no
+CONF
+/usr/sbin/sshd
+log "sshd started"
+
+# /scratch: fast temporary space for everyone (like /tmp: people can only delete their own files)
+mkdir -p /scratch && chmod 1777 /scratch
+
+wait_for_file /etc/slurm/slurm.conf "the Slurm configuration from the controller"
+start_munge
+exec /usr/sbin/slurmd -D -N node1

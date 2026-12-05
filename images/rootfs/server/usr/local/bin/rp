@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""Research Computing Portal administration tool (runs in the controller container; use it through ./manage.sh).
+
+Accounts live in /accounts/users.json and /accounts/projects.json. From them this tool writes:
+  /accounts/{passwd,group,shadow}  Linux accounts, merged into every container by rp-sync-accounts
+  /dex/config.json                 the sign-in service (local passwords and/or the university's SSO)
+  Slurm accounting                 accounts, QOS limits and fair-share associations (sacctmgr)
+"""
+import argparse, csv, datetime, html, json, os, re, secrets, shutil, subprocess, sys, tempfile
+
+ACC = "/accounts"
+DEX = "/dex/config.json"
+OUT = "/out"
+HOME = "/home"
+PROJ = "/projects"
+ROLES = {"student": ("students", 20000), "staff": ("staff", 20001)}
+FIRST_UID, FIRST_PROJECT_GID = 20100, 21000
+NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,30}$")
+
+
+def env(name, default=""):
+    return os.environ.get(name, default).strip()
+
+
+def die(msg):
+    print("error: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+# ------------------------------------------------------------------ storage
+def load(name, default):
+    try:
+        with open(os.path.join(ACC, name)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def atomic_write(path, text, mode=0o644):
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def save(users, projects):
+    atomic_write(os.path.join(ACC, "users.json"), json.dumps(users, indent=1, sort_keys=True), 0o600)
+    atomic_write(os.path.join(ACC, "projects.json"), json.dumps(projects, indent=1, sort_keys=True), 0o600)
+    write_linux_files(users, projects)
+    write_dex(users)
+
+
+def write_linux_files(users, projects):
+    pw, gr, sh = [], [], []
+    for role, (group, gid) in ROLES.items():
+        members = sorted(u for u, d in users.items() if d["role"] == role)
+        gr.append(f"{group}:x:{gid}:{','.join(members)}")
+    for p, d in sorted(projects.items()):
+        gr.append(f"{p}:x:{d['gid']}:{','.join(sorted(d['members']))}")
+    for u, d in sorted(users.items(), key=lambda kv: kv[1]["uid"]):
+        gecos = re.sub(r"[:\n]", " ", d.get("name") or u)
+        pw.append(f"{u}:x:{d['uid']}:{ROLES[d['role']][1]}:{gecos}:{HOME}/{u}:/bin/bash")
+        sh.append(f"{u}:*:19000:0:99999:7:::")   # '*': no Linux password (sign-in is through the portal)
+    atomic_write(os.path.join(ACC, "passwd"), "\n".join(pw) + "\n" if pw else "")
+    atomic_write(os.path.join(ACC, "group"), "\n".join(gr) + "\n")
+    atomic_write(os.path.join(ACC, "shadow"), "\n".join(sh) + "\n" if sh else "", 0o600)
+    subprocess.run(["/usr/local/sbin/rp-sync-accounts"], check=False)
+
+
+# ------------------------------------------------------------------ names and passwords
+def username_for(ident):
+    """2024-B021-10123 -> u2024-b021-10123 ; GNamuli -> gnamuli (same rule as rp-user-map)."""
+    u = re.sub(r"[^a-z0-9._-]", "-", ident.strip().lower())
+    if u[:1].isdigit():
+        u = "u" + u
+    return u[:32]
+
+
+def new_password():
+    alphabet = "abcdefghjkmnpqrstuvwxyz23456789"   # no look-alike characters, easy to type from a slip
+    return "-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3))
+
+
+def bcrypt_hash(pw):
+    import bcrypt
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(10)).decode()
+
+
+# ------------------------------------------------------------------ Slurm
+def sacctmgr(*args, check=True):
+    r = subprocess.run(["sacctmgr", "-i", "-Q", *args], capture_output=True, text=True)
+    if check and r.returncode != 0 and "Nothing new added" not in r.stdout + r.stderr \
+            and "Already existing" not in r.stdout + r.stderr \
+            and "didn't affect anything" not in r.stdout + r.stderr:
+        print(f"  sacctmgr {' '.join(args)}: {(r.stderr or r.stdout).strip()}", file=sys.stderr)
+    return r
+
+
+def qos_limits(prefix):
+    cpus = env(f"{prefix}_MAX_CPUS", "4" if prefix == "STUDENT" else "16")
+    mem = env(f"{prefix}_MAX_MEMORY_GB", "16" if prefix == "STUDENT" else "64")
+    gpus = env(f"{prefix}_MAX_GPUS", "1")
+    jobs = env(f"{prefix}_MAX_JOBS", "4" if prefix == "STUDENT" else "20")
+    tres = f"cpu={cpus},mem={mem}G"
+    if int(env("NODE_GPUS", "0") or 0) > 0:
+        tres += f",gres/gpu={gpus}"
+    return tres, jobs
+
+
+def slurm_setup(users, projects, quiet=False):
+    for qos, prefix, prio in (("student", "STUDENT", 10), ("staff", "STAFF", 20)):
+        sacctmgr("add", "qos", qos)
+        tres, jobs = qos_limits(prefix)
+        sacctmgr("modify", "qos", qos, "set", f"MaxTRESPerUser={tres}", f"MaxJobsPerUser={jobs}",
+                 f"MaxSubmitJobsPerUser={int(jobs) * 5}", f"Priority={prio}")
+    sacctmgr("add", "account", "students", "cluster=campus", "Description=students", "Organization=teaching",
+             f"fairshare={env('STUDENT_SHARES', '40')}")
+    sacctmgr("add", "account", "staff", "cluster=campus", "Description=staff", "Organization=staff",
+             f"fairshare={env('STAFF_SHARES', '30')}")
+    sacctmgr("add", "account", "research", "cluster=campus", "Description=research projects",
+             "Organization=research", f"fairshare={env('RESEARCH_SHARES', '30')}")
+    sacctmgr("modify", "account", "students", "set", "qos=student", "defaultqos=student")
+    sacctmgr("modify", "account", "staff", "set", "qos=staff,student", "defaultqos=staff")
+    sacctmgr("modify", "account", "research", "set", "qos=staff,student", "defaultqos=staff")
+    for p, d in projects.items():
+        slurm_project(p, d)
+    for u, d in users.items():
+        slurm_user(u, d, projects)
+    if not quiet:
+        print(f"Slurm: {len(users)} users, {len(projects)} projects, limits applied")
+
+
+def slurm_project(p, d):
+    sacctmgr("add", "account", p, "parent=research", "cluster=campus", f"Description={d.get('title') or p}",
+             "Organization=research", f"fairshare={d.get('shares', 1)}")
+
+
+def slurm_user(u, d, projects):
+    acct = ROLES[d["role"]][0]
+    qos = "student" if d["role"] == "student" else "staff"
+    sacctmgr("add", "user", u, f"account={acct}", f"defaultaccount={acct}", "cluster=campus")
+    sacctmgr("modify", "user", u, "set", f"qos={qos}", f"defaultqos={qos}")
+    for p, pd in projects.items():
+        if u in pd["members"]:
+            sacctmgr("add", "user", u, f"account={p}", "cluster=campus")
+            sacctmgr("modify", "user", "where", f"name={u}", f"account={p}", "set", f"qos={qos}",
+                     f"defaultqos={qos}")
+
+
+# ------------------------------------------------------------------ sign-in (Dex)
+def write_dex(users):
+    host = env("PORTAL_HOST") or die("PORTAL_HOST is not set")
+    local = env("LOCAL_PASSWORDS", "true").lower() != "false"
+    cfg = {
+        "issuer": f"https://{host}/dex",
+        "storage": {"type": "sqlite3", "config": {"file": "/var/dex/dex.db"}},
+        "web": {"http": "0.0.0.0:5556"},
+        "frontend": {"issuer": env("INSTITUTION_NAME", "Research Computing"), "theme": "campus",
+                     "dir": "/etc/dex/cfg/web",
+                     "logoURL": f"https://{host}/public/" + (
+                         "rp-logo.png" if os.path.exists("/campus-branding/logo.png") else "rp-logo.svg")},
+        "logger": {"level": "info", "format": "text"},
+        "expiry": {"idTokens": "8h"},
+        "oauth2": {"skipApprovalScreen": True, "responseTypes": ["code"]},
+        "staticClients": [{
+            "id": "research-portal", "name": "Research Computing",
+            "secret": env("OIDC_CLIENT_SECRET") or die("OIDC_CLIENT_SECRET is not set"),
+            "redirectURIs": [f"https://{host}/oidc"],
+        }],
+        "enablePasswordDB": local,
+        "staticPasswords": [],
+        "connectors": [],
+    }
+    if local:
+        cfg["oauth2"]["passwordConnector"] = "local"
+        cfg["staticPasswords"] = [
+            {"email": d["email"], "hash": d["hash"], "username": u, "userID": f"rp-{d['uid']}"}
+            for u, d in sorted(users.items()) if d.get("hash")]
+    if env("SSO_ISSUER"):
+        cfg["connectors"].append({
+            "type": "oidc", "id": "university", "name": env("SSO_NAME", "University account"),
+            "config": {
+                "issuer": env("SSO_ISSUER"), "clientID": env("SSO_CLIENT_ID"),
+                "clientSecret": env("SSO_CLIENT_SECRET"), "redirectURI": f"https://{host}/dex/callback",
+                "scopes": ["openid", "profile", "email"], "insecureSkipEmailVerified": True,
+                "userNameKey": "preferred_username",
+            }})
+        if not local:
+            cfg["oauth2"].pop("passwordConnector", None)
+    elif not local:
+        print("warning: LOCAL_PASSWORDS=false but SSO_ISSUER is empty: nobody can sign in", file=sys.stderr)
+    write_dex_theme()
+    # JSON is valid YAML, so Dex reads this file directly
+    atomic_write(DEX, json.dumps(cfg, indent=2), 0o644)
+
+
+def brand_colour():
+    c = env("BRAND_COLOUR", "#1d4f91")
+    return c if re.match(r"^#[0-9a-fA-F]{6}$", c) else "#1d4f91"
+
+
+def solid_png(rgb, size=32):
+    """A small square PNG in the brand colour (the sign-in page's tab icon); no image library needed."""
+    import struct, zlib
+    row = b"\x00" + bytes(rgb) * size
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row * size)) + chunk(b"IEND", b""))
+
+
+def write_dex_theme():
+    """Copy Dex's web pages with the university's colours into the sign-in service's configuration."""
+    src, dst = "/usr/share/rp/dex-web", os.path.join(os.path.dirname(DEX), "web")
+    if not os.path.isdir(src):
+        return
+    tmp = dst + ".new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(src, tmp)
+    theme = os.path.join(tmp, "themes", "campus")
+    colour = brand_colour()
+    with open(os.path.join(theme, "styles.css"), "w") as f:
+        for part in ("styles.base.css", "styles.campus.css"):
+            with open(os.path.join(theme, part)) as g:
+                f.write(g.read().replace("BRAND", colour))
+    with open(os.path.join(theme, "favicon.png"), "wb") as f:
+        f.write(solid_png([int(colour[i:i + 2], 16) for i in (1, 3, 5)]))
+    shutil.copy(os.path.join(tmp, "themes", "light", "logo.png"), os.path.join(theme, "logo.png"))
+    shutil.rmtree(dst, ignore_errors=True)
+    os.replace(tmp, dst)
+
+
+# ------------------------------------------------------------------ home and project folders
+def make_home(u, d):
+    h = os.path.join(HOME, u)
+    gid = ROLES[d["role"]][1]
+    new = not os.path.isdir(h)
+    os.makedirs(h, exist_ok=True)
+    os.chmod(h, 0o700)
+    ssh = os.path.join(h, ".ssh")
+    if not os.path.exists(os.path.join(ssh, "id_ed25519")):
+        os.makedirs(ssh, exist_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"{u}@research-portal",
+                        "-f", os.path.join(ssh, "id_ed25519")], check=True)
+        shutil.copy(os.path.join(ssh, "id_ed25519.pub"), os.path.join(ssh, "authorized_keys"))
+    if new:
+        for src in ("/etc/skel/.bashrc", "/etc/skel/.bash_profile"):
+            if os.path.exists(src):
+                shutil.copy(src, h)
+        with open(os.path.join(h, "README.txt"), "w") as f:
+            f.write("This is your home folder on the research computer. Files here are kept between sessions.\n"
+                    "Project folders you belong to are under /projects.\n")
+    for root, dirs, files in os.walk(h):
+        for n in dirs + files:
+            os.lchown(os.path.join(root, n), d["uid"], gid)
+    os.chown(h, d["uid"], gid)
+    os.chmod(ssh, 0o700)
+    for n in ("id_ed25519", "authorized_keys"):
+        os.chmod(os.path.join(ssh, n), 0o600)
+
+
+def make_project_dir(p, d):
+    path = os.path.join(PROJ, p)
+    os.makedirs(path, exist_ok=True)
+    os.chown(path, 0, d["gid"])
+    os.chmod(path, 0o2770)
+
+
+# ------------------------------------------------------------------ slips
+SLIP_CSS = """body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:1.5rem;color:#1d2733}
+h1{font-size:1.1rem} .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.slip{border:1px dashed #9aa5b1;border-radius:8px;padding:12px 14px;break-inside:avoid;font-size:13px}
+.slip b{color:%s} .k{color:#5a6573;display:inline-block;width:6.5em} code{font-size:14px;font-weight:600}
+@media print{.noprint{display:none} body{margin:.5cm}}"""
+
+
+def write_outputs(rows, label):
+    if not rows:
+        return
+    os.makedirs(OUT, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = os.path.join(OUT, f"{label}-{stamp}")
+    with open(base + ".csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["name", "username", "sign_in_email", "password", "role", "portal"])
+        w.writerows(rows)
+    url = f"https://{env('PORTAL_HOST')}/"
+    inst = html.escape(env("INSTITUTION_NAME", "the university"))
+    colour = brand_colour()
+    cards = []
+    for name, user, email, pw, role, _ in rows:
+        pw_line = (f'<span class="k">Password</span> <code>{html.escape(pw)}</code><br>' if pw
+                   else '<span class="k">Password</span> your university password<br>')
+        cards.append(f'<div class="slip"><b>Research Computing · {inst}</b><br>{html.escape(name)}<br><br>'
+                     f'<span class="k">Go to</span> <code>{html.escape(url)}</code><br>'
+                     f'<span class="k">Sign in as</span> <code>{html.escape(email)}</code><br>{pw_line}'
+                     f'<span class="k">Username</span> {html.escape(user)} ({role})<br><br>'
+                     'Keep this slip private. Ask the ICT team if you forget your password.</div>')
+    page = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Account slips</title>'
+            f'<style>{SLIP_CSS % colour}</style></head><body><h1 class="noprint">{len(rows)} account slips: '
+            f'print, cut out and hand out. Delete this file afterwards.</h1><div class="grid">'
+            + "".join(cards) + "</div></body></html>")
+    with open(base + ".html", "w") as f:
+        f.write(page)
+    for p in (base + ".csv", base + ".html"):
+        os.chmod(p, 0o600)
+    print(f"Saved {os.path.basename(base)}.csv and .html in the out/ folder (private: delete after handing out)")
+
+
+# ------------------------------------------------------------------ commands
+def read_people(source):
+    """Lines of 'ID' or 'ID, Full Name'; blank lines and # comments are ignored."""
+    text = sys.stdin.read() if source == "-" else open(source).read()
+    people = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        ident, _, name = (p.strip() for p in line.partition(","))
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", ident):
+            print(f"  skipped '{ident}': only letters, digits, dot, dash and underscore are allowed")
+            continue
+        people.append((ident, name))
+    return people
+
+
+def cmd_add_users(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    domain = env("ACCOUNT_EMAIL_DOMAIN") or die("ACCOUNT_EMAIL_DOMAIN is not set")
+    local = env("LOCAL_PASSWORDS", "true").lower() != "false"
+    people = [(a.id, a.name or "")] if getattr(a, "id", None) else read_people(a.file)
+    taken = {d["uid"] for d in users.values()}
+    rows, added, existing = [], [], 0
+    for ident, name in people:
+        u = username_for(ident)
+        if u in users:
+            existing += 1
+            continue
+        uid = max(taken | {FIRST_UID - 1}) + 1
+        taken.add(uid)
+        pw = new_password() if local else ""
+        users[u] = {"role": a.role, "name": name or ident, "email": f"{ident.lower()}@{domain}", "uid": uid,
+                    "hash": bcrypt_hash(pw) if pw else "", "created": datetime.date.today().isoformat()}
+        added.append(u)
+        rows.append([name or ident, u, users[u]["email"], pw, a.role, env("PORTAL_HOST")])
+    if not added:
+        print(f"No new accounts ({existing} already existed)")
+        return
+    save(users, projects)
+    for u in added:
+        make_home(u, users[u])
+        slurm_user(u, users[u], projects)
+    print(f"Added {len(added)} {a.role} account(s)" + (f"; {existing} already existed" if existing else ""))
+    write_outputs(rows, f"accounts-{a.role}")
+
+
+def cmd_reset_password(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    rows = []
+    for u in a.users:
+        if u not in users:
+            die(f"no account '{u}'")
+        pw = new_password()
+        users[u]["hash"] = bcrypt_hash(pw)
+        d = users[u]
+        rows.append([d["name"], u, d["email"], pw, d["role"], env("PORTAL_HOST")])
+    save(users, projects)
+    for r in rows:
+        print(f"{r[1]}: new password {r[3]}")
+    write_outputs(rows, "passwords")
+
+
+def cmd_remove_user(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    for u in a.users:
+        if u not in users:
+            print(f"no account '{u}'")
+            continue
+        subprocess.run(["scancel", "-u", u], check=False)
+        sacctmgr("delete", "user", u, check=False)
+        for p in projects.values():
+            if u in p["members"]:
+                p["members"].remove(u)
+        del users[u]
+        h = os.path.join(HOME, u)
+        if a.delete_files and os.path.isdir(h):
+            shutil.rmtree(h)
+            print(f"removed {u} and their home folder")
+        else:
+            print(f"removed {u} (home folder {h} kept; add --delete-files to remove it)")
+    save(users, projects)
+
+
+def cmd_list(a):
+    users = load("users.json", {})
+    rows = [(u, d["role"], d["name"], d["email"], d.get("created", "")) for u, d in sorted(users.items())
+            if not a.role or d["role"] == a.role]
+    if not rows:
+        print("No accounts yet. Add them with: ./manage.sh add-users student ids.txt")
+        return
+    w = [max(len(str(r[i])) for r in rows + [("USERNAME", "ROLE", "NAME", "SIGN-IN E-MAIL", "CREATED")])
+         for i in range(5)]
+    for r in [("USERNAME", "ROLE", "NAME", "SIGN-IN E-MAIL", "CREATED")] + rows:
+        print("  ".join(str(c).ljust(w[i]) for i, c in enumerate(r)))
+    print(f"\n{len(rows)} account(s)")
+
+
+def cmd_project(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    if a.action == "list":
+        if not projects:
+            print("No projects yet. Create one with: ./manage.sh project create genomics2026 --owner gnamuli")
+        for p, d in sorted(projects.items()):
+            print(f"{p:20} shares={d.get('shares', 1):<4} {len(d['members'])} member(s): "
+                  f"{', '.join(sorted(d['members']))}  {d.get('title', '')}")
+        return
+    p = a.name.lower()
+    if a.action == "create":
+        if not NAME_RE.match(p) or p in ("students", "staff", "research", "root"):
+            die("project names use 2-31 lowercase letters, digits, - or _, starting with a letter")
+        if p in projects:
+            die(f"project '{p}' already exists")
+        gid = max([d["gid"] for d in projects.values()] + [FIRST_PROJECT_GID - 1]) + 1
+        members = [m for m in ([a.owner] if a.owner else []) if m]
+        for m in members:
+            if m not in users:
+                die(f"no account '{m}'")
+        projects[p] = {"gid": gid, "members": members, "shares": a.shares, "title": a.title or "",
+                       "owner": a.owner or "", "created": datetime.date.today().isoformat()}
+        save(users, projects)
+        make_project_dir(p, projects[p])
+        slurm_project(p, projects[p])
+        for m in members:
+            slurm_user(m, users[m], projects)
+        print(f"Created project {p}: folder /projects/{p}, Slurm account {p} (fair share {a.shares})")
+        return
+    if p not in projects:
+        die(f"no project '{p}'")
+    d = projects[p]
+    if a.action == "add":
+        for m in a.users:
+            if m not in users:
+                die(f"no account '{m}'")
+            if m not in d["members"]:
+                d["members"].append(m)
+        save(users, projects)
+        for m in a.users:
+            slurm_user(m, users[m], projects)
+        print(f"{p}: {len(d['members'])} member(s). Members must start a new session to see the folder.")
+    elif a.action == "remove":
+        for m in a.users:
+            if m in d["members"]:
+                d["members"].remove(m)
+                sacctmgr("delete", "user", "where", f"name={m}", f"account={p}", check=False)
+        save(users, projects)
+        print(f"{p}: {len(d['members'])} member(s)")
+    elif a.action == "shares":
+        d["shares"] = a.shares
+        save(users, projects)
+        sacctmgr("modify", "account", p, "set", f"fairshare={a.shares}")
+        print(f"{p}: fair share set to {a.shares}")
+    elif a.action == "delete":
+        if d["members"] and not a.force:
+            die(f"project '{p}' still has members; add --force to delete it anyway (its folder is kept)")
+        sacctmgr("delete", "account", p, check=False)
+        del projects[p]
+        save(users, projects)
+        print(f"Deleted project {p}; the folder /projects/{p} was kept (remove it by hand when it is backed up)")
+
+
+def cmd_setup(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    save(users, projects)
+    for p, d in projects.items():
+        make_project_dir(p, d)
+    slurm_setup(users, projects, quiet=a.quiet)
+    if not a.quiet:
+        print("Sign-in configuration written; restart the sign-in service to apply it (./manage.sh does this)")
+
+
+def cmd_limits(a):
+    print("Limits per person (enforced by the scheduler):")
+    subprocess.run(["sacctmgr", "-n", "show", "qos", "format=name%10,maxtrespu%40,maxjobspu%10,priority%8"])
+    print("\nPartitions (time limits):")
+    subprocess.run(["sinfo", "-o", "%12P %10l %6D %8t %C"])
+    print("\nFair shares (who has used how much recently; FairShare near 1 = gets priority):")
+    subprocess.run(["sshare", "-a", "-o", "Account%14,User%18,RawShares,NormShares,RawUsage,FairShare"])
+
+
+def cmd_usage(a):
+    days = a.days
+    start = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    print(f"CPU hours by account since {start}:")
+    subprocess.run(["sreport", "-t", "Hours", "cluster", "AccountUtilizationByUser", f"start={start}",
+                    "format=Accounts%14,Login%18,Used%12"])
+    print(f"\nTop users since {start}:")
+    subprocess.run(["sreport", "-t", "Hours", "user", "TopUsage", f"start={start}", "TopCount=15",
+                    "format=Login%18,Account%14,Used%12"])
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)   # keep our headings in order with the sacctmgr/sreport output
+    ap = argparse.ArgumentParser(prog="rp", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("setup", help="apply accounts, limits and the sign-in configuration")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(fn=cmd_setup)
+    s = sub.add_parser("add-users", help="add accounts from a list of IDs (one per line, optional ', Full Name')")
+    s.add_argument("role", choices=ROLES)
+    s.add_argument("file", help="file with IDs, or - for standard input")
+    s.set_defaults(fn=cmd_add_users)
+    s = sub.add_parser("add-user", help="add one account")
+    s.add_argument("role", choices=ROLES)
+    s.add_argument("id")
+    s.add_argument("name", nargs="?", default="")
+    s.set_defaults(fn=cmd_add_users)
+    s = sub.add_parser("reset-password", help="give accounts new passwords")
+    s.add_argument("users", nargs="+")
+    s.set_defaults(fn=cmd_reset_password)
+    s = sub.add_parser("remove-user", help="remove accounts (home folders are kept unless --delete-files)")
+    s.add_argument("users", nargs="+")
+    s.add_argument("--delete-files", action="store_true")
+    s.set_defaults(fn=cmd_remove_user)
+    s = sub.add_parser("list", help="list accounts")
+    s.add_argument("--role", choices=ROLES)
+    s.set_defaults(fn=cmd_list)
+    s = sub.add_parser("project", help="research projects: shared folder + Slurm account")
+    s.add_argument("action", choices=["list", "create", "add", "remove", "shares", "delete"])
+    s.add_argument("name", nargs="?")
+    s.add_argument("users", nargs="*")
+    s.add_argument("--owner")
+    s.add_argument("--title")
+    s.add_argument("--shares", type=int, default=10)
+    s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_project)
+    s = sub.add_parser("limits", help="show limits, partitions and fair shares")
+    s.set_defaults(fn=cmd_limits)
+    s = sub.add_parser("usage", help="CPU hours used per account and user")
+    s.add_argument("--days", type=int, default=30)
+    s.set_defaults(fn=cmd_usage)
+    a = ap.parse_args()
+    if a.cmd == "project" and a.action != "list" and not a.name:
+        die("give the project name")
+    if a.cmd == "project" and a.action == "create" and a.users:
+        a.owner = a.owner or a.users[0]
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
