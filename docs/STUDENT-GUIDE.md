@@ -22,6 +22,10 @@ Forgotten password? The ICT help desk gives you a new one (bring your student ID
 3. Click **Launch**. The session is "Queued", then "Starting", then "Running" (usually under a minute).
 4. Click **Open JupyterLab**. It opens in a new tab.
 
+If VS Code or RStudio ever asks for a password (for example after you reload its tab), use the session password
+shown under the Open button on the "My Interactive Sessions" page, not your portal password; or simply click the
+Open button again.
+
 You can close the tab and come back later: the session keeps running until its hours are used up or you click
 **Delete** on the "My Interactive Sessions" page. **Delete your session when you finish**, so others can use the
 computer.

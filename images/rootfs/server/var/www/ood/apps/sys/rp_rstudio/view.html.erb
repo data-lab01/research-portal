@@ -5,3 +5,7 @@
   <input type="hidden" name="appUri" value="">
   <button class="btn btn-primary" type="submit"><i class="fa fa-registered"></i> Open RStudio</button>
 </form>
+<p class="small text-muted mt-2 mb-0">
+  If RStudio asks you to sign in, use username <code><%= ENV["USER"] %></code> and this session's password:
+  <code><%= password %></code>. It is not your portal password.
+</p>
