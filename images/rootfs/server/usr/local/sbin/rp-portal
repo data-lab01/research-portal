@@ -10,8 +10,10 @@ INSTITUTION=${INSTITUTION_NAME:-the university}
 COLOUR=${BRAND_COLOUR:-#1d4f91}; [[ "$COLOUR" =~ ^#[0-9a-fA-F]{6}$ ]] || COLOUR="#1d4f91"
 CONTACT=${SUPPORT_CONTACT:-your IT help desk}
 
-# ---- RStudio Server only exists for x86_64: hide the app on other servers
-if [ "$(uname -m)" != x86_64 ]; then
+# ---- RStudio Server only exists for x86_64: hide the app when the compute node has another processor
+wait_for_file /etc/ssh/rp-node-keys/ssh_host_ed25519_key.pub "the compute node"
+node_arch=$(cat /etc/ssh/rp-node-keys/arch 2>/dev/null || uname -m)
+if [ "$node_arch" != x86_64 ]; then
   rm -rf /var/www/ood/apps/sys/rp_rstudio
   pinned_rstudio=""
   app_list="**JupyterLab** or **VS Code**"

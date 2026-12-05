@@ -104,10 +104,12 @@ RUN R -q -e 'install.packages(c("IRkernel","rmarkdown","knitr"), repos="https://
 RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo amd64) \
  && dnf -y install https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server-${CODE_SERVER_VERSION}-${arch}.rpm \
  && dnf clean all
-# RStudio Server: only published for x86_64 on RHEL 9
+# RStudio Server: only published for x86_64 on RHEL 9. It refuses to start without R's documentation folder,
+# which the container base image leaves out (packages are installed without docs).
 RUN if [ "$TARGETARCH" = amd64 ]; then \
       dnf -y install https://download2.rstudio.org/server/rhel9/x86_64/rstudio-server-rhel-${RSTUDIO_VERSION}-x86_64.rpm \
       && dnf clean all && systemctl disable rstudio-server 2>/dev/null || true; \
+      mkdir -p /usr/share/doc/R; \
     else echo "RStudio Server is not available for $TARGETARCH; skipped"; fi
 # people install extra packages for themselves: "pip install --user ..." in the shared Python environment, and
 # install.packages() in R goes to a personal library in the home folder without asking

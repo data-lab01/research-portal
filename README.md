@@ -19,6 +19,8 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 | Sign in | Dashboard |
 |---|---|
 | ![Sign-in page](docs/images/signin.png) | ![Dashboard](docs/images/dashboard.png) |
+| JupyterLab | RStudio |
+| ![JupyterLab](docs/images/jupyterlab.png) | ![RStudio](docs/images/rstudio.png) |
 
 ## What people get
 
@@ -90,8 +92,9 @@ uses the whole server by default; GPUs are added with one setting.
 
 ## Status and limits of version 1.0
 
-* Tested end to end on Docker (ARM64): sign-in, dashboard, JupyterLab, VS Code, terminal, batch jobs, fair-share
-  limits, accounts and projects. RStudio is built for x86_64 only (RStudio Server is not made for ARM on RHEL 9).
+* Tested end to end on Docker: sign-in, dashboard, JupyterLab, VS Code, terminal, batch jobs, fair-share limits,
+  accounts, projects, backup and restore (ARM64), and RStudio (x86_64). RStudio is offered only when the compute
+  node is x86_64 (RStudio Server is not made for ARM on RHEL 9).
 * Not yet tested on real hardware: NVIDIA GPUs, and single sign-on against a real identity provider. Both are
   configured the standard way; please report problems.
 * One compute node (the same server). Adding more servers is planned (see [CHANGELOG.md](CHANGELOG.md)).

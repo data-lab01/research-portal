@@ -2,3 +2,6 @@
 port=$(find_port "${host}")
 password="$(create_passwd 24)"
 export port password
+# RStudio checks a CSRF token on sign-in: the session card sets it as a cookie and sends it with the form
+csrftoken=$(python3 -c 'import uuid; print(uuid.uuid4())')
+export csrftoken
