@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Research Computing Portal 1.1 -- installer
+#  Research Computing Portal 1.2 -- installer
 #  Packaged by Robert Bakyayita · MIT License
 #
 #  Interactive:   sudo bash install.sh
@@ -13,13 +13,14 @@
 #    --admin   <ID>                  a first staff account for you, to try the portal (default: admin)
 #    --contact "<help contact>"      shown when people need help
 #    --tls     internal|<e-mail>     internal certificate (default) or Let's Encrypt with this e-mail
+#    --demo                          also create the sample accounts from the docs (only with --host localhost)
 # =====================================================================
 set -euo pipefail
-KIT_VERSION="1.1.0"
+KIT_VERSION="1.2.0"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 
-NAME=""; HOST=""; DOMAIN=""; ADMIN=""; CONTACT=""; TLS=""; ASSUME_YES=0
+NAME=""; HOST=""; DOMAIN=""; ADMIN=""; CONTACT=""; TLS=""; ASSUME_YES=0; DEMO=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) ASSUME_YES=1; shift ;;
@@ -29,7 +30,8 @@ while [ $# -gt 0 ]; do
     --admin) ADMIN=$2; shift 2 ;;
     --contact) CONTACT=$2; shift 2 ;;
     --tls) TLS=$2; shift 2 ;;
-    -h|--help) sed -n 2,18p "$0"; exit 0 ;;
+    --demo) DEMO=1; shift ;;
+    -h|--help) sed -n 2,19p "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)"; exit 1 ;;
   esac
 done
@@ -40,13 +42,17 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✘\033[0m %s\n' "$*"; exit 1; }
 ask()  { local q=$1 def=${2:-}; if [ "$ASSUME_YES" = 1 ]; then REPLY=$def; return; fi
          read -r -p "  $q${def:+ [$def]}: " REPLY < /dev/tty; REPLY=${REPLY:-$def}; }
-setenv() { local k=$1 v=$2; v=${v//\\/\\\\}; v=${v//|/\\|}; v=${v//&/\\&}; sed -i "s|^$k=.*|$k=$v|" .env; }
+setenv() { local k=$1 v=$2; v=${v//\\/\\\\}; v=${v//|/\\|}; v=${v//&/\\&}; sed -i.bak "s|^$k=.*|$k=$v|" .env && rm -f .env.bak; }
 
 bold "Research Computing Portal $KIT_VERSION installer (packaged by Robert Bakyayita)"
 
 # ---------------------------------------------------------------- checks
 bold "1. Checking this server"
-[ "$(id -u)" = 0 ] || die "Run as root:  sudo bash install.sh"
+# root on a server; on a laptop with Docker Desktop (or a member of the docker group) no root is needed
+if [ "$(id -u)" != 0 ]; then
+  docker info >/dev/null 2>&1 || die "Run as root:  sudo bash install.sh"
+  ok "Running as $(id -un), who can use Docker"
+fi
 if ! command -v docker >/dev/null 2>&1; then
   warn "Docker is not installed."
   ask "Install Docker now with the official script? (y/n)" "y"
@@ -57,8 +63,10 @@ docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start i
 docker compose version >/dev/null 2>&1 || die "The Docker Compose plugin is missing. Install the package 'docker-compose-plugin'."
 ok "Docker $(docker version -f '{{.Server.Version}}') with Compose"
 
-MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo 2>/dev/null || echo 0)
-CPUS=$(nproc 2>/dev/null || echo 1)
+# what Docker can use (on a laptop: the Docker Desktop virtual machine)
+MEM_GB=$(docker info --format '{{.MemTotal}}' 2>/dev/null | awk '{printf "%d", $1/1024/1024/1024}')
+CPUS=$(docker info --format '{{.NCPU}}' 2>/dev/null || echo 1)
+[ -n "$MEM_GB" ] && [ "$MEM_GB" -gt 0 ] || MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo 2>/dev/null || echo 0)
 FREE_GB=$(df -Pk "$DIR" | awk 'NR==2 {printf "%d", $4/1024/1024}')
 GPUS=0; GPU_NAME=""
 if command -v nvidia-smi >/dev/null 2>&1; then
@@ -108,6 +116,7 @@ else
   setenv DB_PASSWORD "$(openssl rand -hex 24)"
   setenv OIDC_CLIENT_SECRET "$(openssl rand -hex 32)"
   setenv OIDC_CRYPTO_PASSPHRASE "$(openssl rand -hex 32)"
+  grep -q '^GRAFANA_ADMIN_PASSWORD=' .env && setenv GRAFANA_ADMIN_PASSWORD "$(openssl rand -hex 12)"
   if [ "$GPUS" -gt 0 ]; then
     setenv NODE_GPUS "$GPUS"
     echo "COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml" >> .env
@@ -136,12 +145,20 @@ ok "Services started"
 if [ -n "$ADMIN" ]; then
   bold "4. Your first staff account"
   docker compose exec -T controller rp add-user staff "$ADMIN" "Portal administrator" >/dev/null
+  admin_user=$(docker compose exec -T controller python3 -c 'import sys; sys.path.insert(0, "/usr/local/bin"); import importlib.machinery as m; print(m.SourceFileLoader("rp", "/usr/local/bin/rp").load_module().username_for(sys.argv[1]))' "$ADMIN" | tr -d '\r')
+  docker compose exec -T controller rp admin add "$admin_user" >/dev/null || true
   ./manage.sh sync >/dev/null
   slip=$(ls -t out/accounts-staff-*.csv 2>/dev/null | head -1 || true)
   if [ -n "$slip" ]; then
     IFS=, read -r _ user email pw _ _ < <(sed -n 2p "$slip")
     ok "Sign in as $email with password $pw (username $user)"
   fi
+fi
+
+if [ "$DEMO" = 1 ]; then
+  bold "5. Sample accounts (test install)"
+  docker compose exec -T controller rp demo | sed 's/^/  /' || warn "Sample accounts are only made when the address is localhost"
+  ./manage.sh sync >/dev/null
 fi
 
 # ---------------------------------------------------------------- done

@@ -22,3 +22,28 @@ body { background: #f6f8fb; }
 .card-header { background: #fff; font-weight: 600; }
 .btn-primary { background-color: #1d4f91; border-color: #1d4f91; }
 .btn-primary:hover { background-color: #1d4f91; border-color: #1d4f91; filter: brightness(1.12); }
+
+/* ---- Administration page and storage bars ---- */
+.rp-bar { height: 7px; border-radius: 99px; background: #e8edf2; overflow: hidden; margin: 4px 0 2px; }
+.rp-bar span { display: block; height: 100%; border-radius: 99px; background: #1d4f91; }
+.rp-bar--warn span { background: #d99a06; }
+.rp-bar--bad span { background: #c62f2f; }
+.rp-admin .card { border-radius: 12px; border-color: #e3e8ee; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+.rp-admin .card-header { background: #fff; border-bottom-color: #edf0f4; }
+.rp-admin .table th { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: #6a7584; font-weight: 600; }
+.rp-kpi { background: #fff; border: 1px solid #e3e8ee; border-radius: 12px; padding: 14px 16px; height: 100%;
+  box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+.rp-kpi__t { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: #6a7584; font-weight: 600; }
+.rp-kpi__v { font-size: 24px; font-weight: 700; color: #16202b; margin: 4px 0 2px; white-space: nowrap; }
+.rp-kpi__s { font-size: 12.5px; color: #6a7584; }
+.rp-chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-bottom: 18px; }
+.rp-chart__col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }
+.rp-chart__col span { display: block; min-height: 2px; border-radius: 4px 4px 0 0; background: #1d4f91; opacity: .85; }
+.rp-chart__col:hover span { opacity: 1; }
+.rp-chart__col em { position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font-size: 10px;
+  font-style: normal; color: #8a94a1; }
+.rp-chart__col:nth-child(odd) em { visibility: hidden; }
+
+/* ---- top menu: icons only (with tooltips) until there is room for the labels on one line ---- */
+.navbar .nav-link { white-space: nowrap; }
+@media (min-width: 1400px) and (max-width: 1799.98px) { .navbar .nav-link .d-xxl-inline { display: none !important; } }

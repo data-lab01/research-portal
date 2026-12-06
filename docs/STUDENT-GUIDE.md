@@ -52,6 +52,11 @@ desktop; **Delete** the session when you finish.
 * Group or course folders, if you are a member, are under `/projects`.
 * `/scratch` is fast temporary space for big intermediate files. It is not backed up and may be cleared.
 
+**How much space you have.** The "Your account" panel on the dashboard shows how much of your home folder quota
+you use (for students usually 20 GB). Near the quota you get an e-mail; far above it, new sessions and jobs cannot
+start until you delete or download files (Files shows folder sizes). Files in `/scratch` that you have not changed
+for two weeks are deleted automatically.
+
 **Save your work often** and keep a copy of important work elsewhere (download it, or use Git). When a session's
 hours are up, it stops, and unsaved changes are lost.
 

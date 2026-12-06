@@ -8,6 +8,10 @@
   tres, wall, jobs = qline.split("|")
   running = `squeue -h -u #{user} -t running 2>/dev/null`.lines.count
   pending = `squeue -h -u #{user} -t pending 2>/dev/null`.lines.count
+  require "json"; require "etc"
+  storage = (JSON.parse(File.read("/accounts/storage.json")) rescue {})
+  mine = (storage["homes"] || {})[user]
+  admin = (Etc.getgrnam("rp-admins").mem.include?(user) rescue false)
   pretty = ->(t) { t.to_s.split(",").map { |kv| k, v = kv.split("="); k = {"cpu"=>"CPUs", "mem"=>"memory", "gres/gpu"=>"GPUs"}[k] || k; "#{v} #{k}" }.join(", ") }
 %>
 <div class="card mb-3">
@@ -19,5 +23,15 @@
     <% unless tres.to_s.empty? %><p class="mb-1">At most <%= pretty.call(tres) %> at a time</p><% end %>
     <% unless jobs.to_s.empty? %><p class="mb-1">Up to <%= jobs %> jobs at a time</p><% end %>
     <p class="mb-0">Interactive sessions: up to <%= limits["interactive_max_hours"] || 8 %> hours</p>
+    <% if mine
+         used, quota = mine["used_mb"].to_i, mine["quota_mb"].to_i
+         pct = quota > 0 ? (100.0 * used / quota) : nil
+         fmt = ->(mb) { mb >= 1024 ? format("%.1f GB", mb / 1024.0) : "#{mb} MB" } %>
+      <hr class="my-2">
+      <p class="mb-1">Home folder: <strong><%= fmt.call(used) %></strong><%= quota > 0 ? " of #{fmt.call(quota)}" : "" %></p>
+      <% if pct %><div class="rp-bar <%= pct >= 100 ? "rp-bar--bad" : (pct >= 80 ? "rp-bar--warn" : "") %>"><span style="width:<%= [pct, 100].min.round %>%"></span></div><% end %>
+      <% if pct && pct >= 100 %><p class="text-danger mb-0 mt-1">Over your quota: please delete or download files you no longer need.</p><% end %>
+    <% end %>
+    <% if admin %><hr class="my-2"><a class="btn btn-sm btn-outline-primary w-100" href="/pun/sys/dashboard/custom/admin">Administration</a><% end %>
   </div>
 </div>

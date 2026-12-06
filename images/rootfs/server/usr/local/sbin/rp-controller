@@ -104,7 +104,26 @@ local function opted_out(user)
   return false
 end
 
+-- storage quotas: people (and project accounts) far over their quota cannot start new jobs until they make room
+local function over_quota(user, account)
+  local f = io.open("/run/rp-over-quota", "r")
+  if f == nil then return nil end
+  local hit = nil
+  for line in f:lines() do
+    if user ~= nil and line == "user:" .. user then hit = "your home folder" end
+    if account ~= nil and line == "account:" .. account then hit = "the folder of project " .. account end
+  end
+  f:close()
+  return hit
+end
+
 function slurm_job_submit(job_desc, part_list, submit_uid)
+  local full = over_quota(job_desc.user_name, job_desc.account)
+  if full ~= nil and submit_uid ~= 0 then
+    slurm.log_user("Cannot start: %s is over its storage quota. Delete or download files you no longer need " ..
+      "(the Files app shows folder sizes), then try again within the hour.", full)
+    return slurm.ERROR
+  end
   if DEFAULT_EMAILS ~= "off" and (job_desc.mail_type == nil or job_desc.mail_type == 0) then
     local name = job_desc.name or ""
     local interactive = string.sub(name, 1, 14) == "sys/dashboard/"
@@ -150,11 +169,25 @@ start_munge
 
 # ---- accounting database, then slurmdbd and slurmctld
 until mysqladmin ping -h db -u slurm -p"$DB_PASSWORD" --silent 2>/dev/null; do log "waiting for the database ..."; sleep 3; done
-runuser -u slurm -- /usr/sbin/slurmdbd -D &
+# started directly as the slurm user (not through runuser) so that $! is the daemon and can be stopped cleanly
+setpriv --reuid=slurm --regid=slurm --init-groups /usr/sbin/slurmdbd -D &
+DBD_PID=$!
 until sacctmgr -n show cluster >/dev/null 2>&1; do sleep 2; done
 sacctmgr -i add cluster campus >/dev/null 2>&1 || true
 log "slurmdbd started"
-runuser -u slurm -- /usr/sbin/slurmctld -D -i &
+setpriv --reuid=slurm --regid=slurm --init-groups /usr/sbin/slurmctld -D -i &
+CTLD_PID=$!
+
+# On "docker stop" (restart, update, a new compute server ...) the scheduler must save its job list before it
+# exits, or queued and running jobs are forgotten. Stop slurmctld first, then the accounting daemon.
+shutdown() {
+  log "stopping: saving the scheduler's state"
+  kill -TERM "$CTLD_PID" 2>/dev/null; wait "$CTLD_PID" 2>/dev/null
+  kill -TERM "$DBD_PID" 2>/dev/null; wait "$DBD_PID" 2>/dev/null
+  log "stopped"
+  exit 0
+}
+trap shutdown TERM INT
 until scontrol ping >/dev/null 2>&1; do sleep 2; done
 log "slurmctld started"
 
@@ -162,4 +195,17 @@ log "slurmctld started"
 rp setup --quiet || log "setup reported a problem (see above); run ./manage.sh setup"
 touch /run/rp-ready
 log "ready"
-wait -n
+
+# ---- reports for the Administration page (every 10 minutes) and storage measurement against quotas (hourly)
+(
+  n=0
+  while sleep 30; do
+    if [ $((n % 20)) -eq 0 ]; then rp report --quiet >/dev/null 2>&1 || log "report failed: rp report"; fi
+    if [ $((n % 120)) -eq 0 ]; then nice -n 15 ionice -c3 rp measure --quiet 2>&1 | sed 's/^/measure: /' || true; fi
+    n=$((n + 1))
+  done
+) &
+# wait for the daemons (not the report loop); "wait" returns early when a signal arrives, then shutdown runs
+while kill -0 "$CTLD_PID" 2>/dev/null && kill -0 "$DBD_PID" 2>/dev/null; do wait -n "$CTLD_PID" "$DBD_PID" || true; done
+log "a scheduler daemon stopped unexpectedly"
+exit 1

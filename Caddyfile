@@ -8,6 +8,10 @@
 	handle /dex/* {
 		reverse_proxy dex:5556
 	}
+	# optional usage dashboards (./manage.sh monitoring on)
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
 	handle {
 		# the portal uses its own self-signed certificate on the private Docker network
 		reverse_proxy https://portal:443 {

@@ -7,7 +7,8 @@ For whoever builds the images and releases new versions, or wants to change how 
 ```
 docker-compose.yml        the services; docker-compose.gpu.yml adds NVIDIA GPUs to node1
 docker-compose.node.yml   an extra compute server (node2 …); docker-compose.node-gpu.yml adds its GPUs
-Caddyfile                 HTTPS front door: /dex/* to Dex, everything else to the portal
+Caddyfile                 HTTPS front door: /dex/* to Dex, /grafana* to Grafana, everything else to the portal
+monitoring/               Grafana provisioning and the usage dashboard (used with ./manage.sh monitoring on)
 .env.example              every setting, explained
 install.sh, manage.sh     the installer and the everyday administration script
 branding/                 the institution's own logo.png and welcome.md (empty in the repository)
@@ -63,6 +64,16 @@ docs/                     guides
   munge key. `rp-sync-accounts` adds `nodeN` to `/etc/hosts` in the portal so its proxy can reach sessions.
 * **Desktop**: Open OnDemand's `vnc` template; `rootfs/node/usr/local/bin/vncserver` adapts TigerVNC 1.15 (which
   starts through a session wrapper and rejects `-log`) to what the template expects.
+* **Reports, quotas, administrators**: the controller runs `rp report` every 10 minutes (`/accounts/report.json`,
+  mode 640, group `rp-admins`, from `sacct`, `sinfo`, `squeue`) and `rp measure` hourly (`du` of every home and
+  project folder into `/accounts/storage.json`; names above `QUOTA_BLOCK_PERCENT` into `/run/rp-over-quota`, which
+  `job_submit.lua` checks). The Administration page is an Open OnDemand custom page (`custom_pages.admin` in
+  `ondemand.d/rp.yml`) with the widget `_rp_admin.html.erb`, which renders only for members of `rp-admins`.
+* **Grafana** (profile `monitoring`) reads `slurm_acct_db` with the `slurm` database user (the MariaDB root
+  password is random and unknown). The dashboard JSON in `monitoring/dashboards/` uses `campus_job_table`
+  (`ClusterName=campus`); CPU counts come from `tres_alloc` (`1=<cpus>,...`).
+* **Shutdown**: `rp-controller` traps SIGTERM and stops slurmctld, then slurmdbd, so the job list is saved
+  (`stop_grace_period: 60s`). `rp-portal` clears stale per-user nginx (PUN) files at start.
 * **Fair share**: `priority/multifactor` with a 7-day half-life; accounts `students`, `staff`, `research` (parent
   of the project accounts); QOS `student` and `staff` carry the per-person limits. `rp setup` (run at every
   controller start) applies the values from `.env`.
@@ -118,3 +129,10 @@ or push a tag `v1.1.1`: the GitHub workflow builds and pushes both images when t
 12. Job e-mails against a test mail server (e.g. Mailpit): a batch job that wastes cores gets advice; a portal session
     sends nothing; `~/.no-job-emails` stops them; `manage.sh mail-test` works.
 13. A second compute server (`node add`, then the node compose file): it becomes `idle`, takes jobs and sessions.
+14. `install.sh --yes --host localhost --demo` in an empty folder; the four sample logins from the README work.
+15. Administration page as an administrator (and refused for a student); `monitoring on` and the Grafana dashboard.
+16. A tiny quota (`quota set <user> 0.01`, a 25 MB file, `quota measure`): `sbatch` is refused with the message;
+    after deleting the file and measuring again it is accepted.
+17. `docker compose restart controller` with jobs queued and running: they are all still there afterwards.
+18. `docker compose restart portal`: people signed in before can continue (no "Service Unavailable").
+19. New screenshots if the look changed (all 1440 × 900).

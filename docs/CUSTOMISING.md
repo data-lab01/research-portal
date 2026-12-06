@@ -90,6 +90,15 @@ explains the app format. Changes to the dashboard layout go in
 
 ## The sign-in page
 
-Its look comes from `BRAND_COLOUR`, `INSTITUTION_NAME` and your logo. The page templates are in the server image
-under `/usr/share/rp/dex-web/` (source: `images/rootfs/server/usr/share/rp/dex-web/`); change them in your own
-build if you need different wording.
+![The sign-in page](images/signin.png)
+
+The left panel shows your logo, `INSTITUTION_NAME`, a headline, the apps people get and `SUPPORT_CONTACT`, on
+`BRAND_COLOUR`. On phones it becomes a short header above the form.
+
+* **A campus photo** instead of the plain colour: put `branding/login-background.jpg` (landscape, at least
+  1600 × 1200 pixels, under 1 MB) and run `./manage.sh setup`. The photo is tinted with your brand colour so the
+  white text stays readable. Use a photo the university owns or may publish.
+* **Logo**: `branding/logo.png`, as above. A square or round logo looks best (it is shown at 46 × 46 pixels).
+* **Wording**: the templates are in the server image under `/usr/share/rp/dex-web/templates/` (source:
+  `images/rootfs/server/usr/share/rp/dex-web/`) and the look in `themes/campus/styles.campus.css`. Change them in
+  your own build. Words like `__INSTITUTION__` and `__SUPPORT__` are filled in from `.env` by `rp setup`.

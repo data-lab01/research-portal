@@ -7,7 +7,7 @@ name: research-portal-node
 
 services:
   node:
-    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.1.0}
+    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.2.0}
     restart: unless-stopped
     command: ["node"]
     hostname: ${NODE_NAME:?set NODE_NAME in node.env}

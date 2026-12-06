@@ -20,6 +20,7 @@ the servers fairly between students, staff and research projects.
 [![Rocky Linux](https://img.shields.io/badge/base-Rocky%20Linux%209-10b981?logo=rockylinux&logoColor=white)](https://rockylinux.org)
 [![Docs](https://img.shields.io/badge/docs-guides-8250df)](docs/README.md)
 
+[Try it](#try-it-on-your-laptop) ·
 [Quick start](#quick-start) ·
 [Features](#what-people-get) ·
 [Documentation](#documentation) ·
@@ -44,13 +45,19 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 [Overleaf](https://github.com/data-lab01/classroom-overleaf) ·
 [Campus AI](https://github.com/data-lab01/campus-ai))
 
-| Sign in | Dashboard |
-|---|---|
-| ![Sign-in page](docs/images/signin.png) | ![Dashboard](docs/images/dashboard.png) |
-| JupyterLab | RStudio |
-| ![JupyterLab](docs/images/jupyterlab.png) | ![RStudio](docs/images/rstudio.png) |
-| VS Code | Linux desktop |
-| ![VS Code](docs/images/vscode.png) | ![Linux desktop](docs/images/desktop.png) |
+<p align="center">
+  <img src="docs/images/signin.png" alt="The sign-in page" width="100%">
+</p>
+
+| Dashboard | JupyterLab |
+|:---:|:---:|
+| ![Dashboard with apps and each person's limits](docs/images/dashboard.png) | ![JupyterLab with a notebook](docs/images/jupyterlab.png) |
+| **VS Code** | **Linux desktop** |
+| ![VS Code in the browser](docs/images/vscode.png) | ![Xfce desktop in the browser](docs/images/desktop.png) |
+| **Administration page** | **Usage dashboards (Grafana)** |
+| ![Administration page](docs/images/admin.png) | ![Grafana usage dashboard](docs/images/grafana.png) |
+| **RStudio** (x86_64) | **Terminal** |
+| ![RStudio Server](docs/images/rstudio.png) | ![Terminal with the scheduler](docs/images/terminal.png) |
 
 ## What people get
 
@@ -65,7 +72,31 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 | **Jobs** | Job Composer and Active Jobs for long calculations that run without a browser |
 | **Job e-mails** | When a batch job ends, an e-mail with what it used against what it asked for, and advice for next time |
 | **Fair sharing** | Limits per person, separate shares for students, staff and research projects; people who used less recently go first |
+| **Storage quotas** | Everyone sees their home folder use; warnings at the quota, new jobs paused far above it; `/scratch` cleaned daily |
+| **Administration** | A page for the ICT team: servers, CPU use, waiting jobs and why, use per account, job efficiency per person, storage; optional Grafana dashboards for term reports |
 | **Accounts** | Bulk accounts from a list of student or staff IDs, with printable slips; or the university's single sign-on |
+
+## Try it on your laptop
+
+With Docker Desktop (Windows, macOS) or Docker Engine (Linux) and 8 GB of memory:
+
+```bash
+mkdir research-portal-test && cd research-portal-test
+docker run --rm -v "$PWD":/kit wamarobert/research-portal:1.2.0 get-kit
+bash install.sh --yes --host localhost --name "Uganda Martyrs University, Nkozi" --domain umu.ac.ug --demo
+```
+
+Open **https://localhost** (accept the certificate warning) and sign in with a sample account:
+
+| Account | E-mail | Password |
+|---|---|---|
+| Staff and administrator | `gnamuli@umu.ac.ug` | `jzj9-eaq4-5b4a` |
+| Student | `2024-b021-10123@umu.ac.ug` | `3hfj-7j3g-kmsb` |
+| Student | `2024-b021-10124@umu.ac.ug` | `r8p4-695r-8fp8` |
+| Student | `2024-b021-10125@umu.ac.ug` | `dhs4-buf8-jf5f` |
+
+These passwords are public, so sample accounts are only created on test addresses (`localhost`, `*.test`,
+`*.local`). See [Try it on your own computer](docs/ADMIN-GUIDE.md#try-it-on-your-own-computer).
 
 ## Quick start
 
@@ -74,7 +105,7 @@ On a Linux server (Ubuntu 22.04/24.04, Debian 12, Rocky/RHEL 9; x86_64 or ARM64)
 
 ```bash
 sudo mkdir -p /opt/research-portal
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.1.0 get-kit
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.2.0 get-kit
 cd /opt/research-portal
 sudo bash install.sh
 ```
@@ -131,15 +162,15 @@ account files over NFS or a NAS. See [Adding compute servers](docs/ADMIN-GUIDE.m
 | Students | [docs/STUDENT-GUIDE.md](docs/STUDENT-GUIDE.md): signing in, notebooks, files, saving work |
 | Lecturers | [docs/LECTURER-GUIDE.md](docs/LECTURER-GUIDE.md): accounts for a class, sharing materials, lab sessions |
 | Researchers | [docs/RESEARCHER-GUIDE.md](docs/RESEARCHER-GUIDE.md): batch jobs, projects, GPUs, fair share |
-| ICT administrators | [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md): install, accounts, SSO, limits, GPUs, backups, troubleshooting |
+| ICT administrators | [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md): install, **[changing settings](docs/ADMIN-GUIDE.md#changing-settings)**, accounts, SSO, limits, quotas, compute servers, backups, troubleshooting |
 | Branding | [docs/CUSTOMISING.md](docs/CUSTOMISING.md): logo, colours, welcome text, software, apps |
 | Maintainers | [docs/MAINTAINING.md](docs/MAINTAINING.md): how the images are built, upgrading Open OnDemand and Slurm |
 
 ## Status
 
 * **Tested end to end on Docker:** sign-in, dashboard, JupyterLab, VS Code, the Linux desktop, terminal, batch
-  jobs, job e-mails, fair-share limits, accounts, projects, a second compute server, backup and restore (ARM64),
-  and RStudio (x86_64). RStudio is offered only when the compute servers are x86_64 (RStudio Server is not made for
+  jobs, job e-mails, fair-share limits, storage quotas, the Administration page, Grafana, accounts, projects, a
+  second compute server, backup and restore (ARM64), and RStudio (x86_64). RStudio is offered only when the compute servers are x86_64 (RStudio Server is not made for
   ARM on RHEL 9).
 * **Not yet tested on real hardware:** NVIDIA GPUs, and single sign-on against a real identity provider. Both are
   configured the standard way; please [report problems](https://github.com/data-lab01/research-portal/issues).
@@ -151,5 +182,5 @@ account files over NFS or a NAS. See [Adding compute servers](docs/ADMIN-GUIDE.m
 
 This kit is MIT licensed. It installs unmodified open-source software under its own licences: Open OnDemand (MIT),
 Slurm (GPL-2.0, built from the official source with one small container patch in `images/patches/`), Dex
-(Apache-2.0), JupyterLab (BSD-3), code-server (MIT), Xfce (GPL-2.0), TigerVNC (GPL-2.0), noVNC (MPL-2.0), RStudio Server (AGPL-3.0), R (GPL-2/3), Caddy (Apache-2.0),
+(Apache-2.0), JupyterLab (BSD-3), code-server (MIT), Xfce (GPL-2.0), TigerVNC (GPL-2.0), noVNC (MPL-2.0), Grafana (AGPL-3.0, optional), RStudio Server (AGPL-3.0), R (GPL-2/3), Caddy (Apache-2.0),
 MariaDB (GPL-2.0). The Open OnDemand credit stays in the portal footer.

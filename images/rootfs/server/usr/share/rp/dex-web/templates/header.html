@@ -2,15 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Sign in · Research Computing · {{ issuer }}</title>
+    <title>Sign in · Research Computing · __INSTITUTION__</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light">
     <link href="{{ url .ReqPath "static/main.css" }}" rel="stylesheet">
     <link href="{{ url .ReqPath "theme/styles.css" }}" rel="stylesheet">
     <link rel="icon" href="{{ url .ReqPath "theme/favicon.png" }}">
   </head>
-  <body class="theme-body">
-    <div class="theme-navbar">
-      <img class="theme-navbar__logo" src="{{ url .ReqPath logo }}" alt="">
-      <span class="rp-brand"><strong>Research Computing</strong><span>{{ issuer }}</span></span>
-    </div>
-    <div class="dex-container">
+  <body class="theme-body rp-body">
+    <div class="rp-split">
+      <aside class="rp-hero__BACKGROUND__" aria-label="About the research computer">
+        <div class="rp-hero__top">
+          <img class="rp-hero__logo" src="{{ url .ReqPath logo }}" alt="">
+          <div class="rp-hero__brand"><strong>Research Computing</strong><span>__INSTITUTION__</span></div>
+        </div>
+        <div class="rp-hero__middle">
+          <h1>The university's computing power, in your browser.</h1>
+          <p>Notebooks, code and long calculations on the research computer. Nothing to install, and your files are
+            kept between sessions.</p>
+          <ul class="rp-apps">__APPS__</ul>
+        </div>
+        <div class="rp-hero__bottom">Help: __SUPPORT__</div>
+      </aside>
+      <main class="rp-main">
+        <div class="dex-container rp-container">

@@ -1,0 +1,117 @@
+<%# Research Computing Portal: the Administration page (for members of rp-admins). Data: /accounts/report.json,
+    written by the controller every 10 minutes (rp report). %>
+<%
+  require "json"; require "etc"
+  user = ENV["USER"].to_s
+  admin = (Etc.getgrnam("rp-admins").mem.include?(user) rescue false)
+  r = admin ? (JSON.parse(File.read("/accounts/report.json")) rescue nil) : nil
+  h = ->(x) { ERB::Util.html_escape(x.to_s) }
+  gbs = ->(mb) { mb.to_f >= 1024 ? format("%.1f GB", mb.to_f / 1024) : "#{mb.to_i} MB" }
+  bar = ->(pct, cls = "") { %(<div class="rp-bar #{cls}"><span style="width:#{[[pct.to_f, 0].max, 100].min.round}%"></span></div>).html_safe }
+%>
+<div class="rp-admin">
+<% if !admin %>
+  <div class="alert alert-secondary">This page is for the research computing administrators.</div>
+<% elsif r.nil? %>
+  <div class="alert alert-info">The first report is being prepared (every 10 minutes). Reload this page shortly, or
+    run <code>./manage.sh report</code> on the server.</div>
+<% else
+     u30 = r["usage_30_days"] || {}
+     nodes = r["nodes"] || {}
+     up = nodes.values.count { |n| !%w[down down* drain drng fail maint].include?(n["state"].to_s.delete("*~#!%$@^")) }
+     cpus = nodes.values.sum { |n| n["cpus"].to_i }; used = nodes.values.sum { |n| n["cpus_used"].to_i }
+     q = r["queue"] || {}
+     daily = u30["daily_cpu_hours"] || {}
+     dmax = [daily.values.max.to_f, 1].max
+     st = r["storage"] || {}
+%>
+  <div class="d-flex flex-wrap align-items-baseline justify-content-between mb-3">
+    <h2 class="h3 mb-0">Administration</h2>
+    <span class="text-muted small">Updated <%= h.(r["time"].to_s.sub("T", " ")) %> · refreshes every 10 minutes
+      <% if r["grafana"] %> · <a href="/grafana/" target="_blank">Usage dashboards (Grafana) ↗</a><% end %></span>
+  </div>
+  <% demo = r.dig("people", "demo") || []
+     test_host = r["host"].to_s =~ /\A(localhost|127\.0\.0\.1|::1)\z|\.(test|local|localhost)\z/ %>
+  <% if !demo.empty? && test_host %>
+    <div class="alert alert-light border small mb-3"><strong>Test install</strong> with the sample accounts from the
+      documentation (<%= h.(demo.join(", ")) %>). Fine for trying the portal; on a real server use real accounts.</div>
+  <% elsif !demo.empty? %>
+    <div class="alert alert-warning"><strong>Sample accounts are present</strong> (<%= h.(demo.join(", ")) %>).
+      Their passwords are published in the documentation: remove them with <code>./manage.sh demo remove</code>
+      before real people use this server.</div>
+  <% end %>
+  <% unless r["mail"] %>
+    <div class="alert alert-light border small mb-3">Job e-mails and quota warnings are off: no mail server is set
+      (<code>SMTP_HOST</code> in <code>.env</code>, see the administrator guide, "Changing settings").</div>
+  <% end %>
+
+  <div class="row g-3 mb-3">
+    <% [["Compute servers", "#{up} / #{nodes.size}", "in service"],
+        ["CPU cores in use", "#{used} / #{cpus}", "#{cpus > 0 ? (100 * used / cpus) : 0}% busy now"],
+        ["Jobs", "#{q["running"].to_i} running", "#{q["pending"].to_i} waiting"],
+        ["People", (r.dig("people", "students").to_i + r.dig("people", "staff").to_i).to_s, "#{r.dig("people", "students").to_i} students · #{r.dig("people", "staff").to_i} staff"],
+        ["CPU hours, 30 days", format("%.0f", u30["interactive_cpu_hours"].to_f + u30["batch_cpu_hours"].to_f), "#{format("%.0f", u30["batch_cpu_hours"].to_f)} batch · #{format("%.0f", u30["interactive_cpu_hours"].to_f)} sessions"],
+        ["Typical wait", u30["median_wait_minutes"].nil? ? "–" : "#{u30["median_wait_minutes"]} min", "median, last 30 days"]].each do |t, v, s| %>
+      <div class="col-6 col-lg-2"><div class="rp-kpi"><div class="rp-kpi__t"><%= t %></div><div class="rp-kpi__v"><%= h.(v) %></div><div class="rp-kpi__s"><%= h.(s) %></div></div></div>
+    <% end %>
+  </div>
+
+  <div class="card mb-3"><div class="card-header"><strong>CPU hours per day</strong> <span class="text-muted small">(last 30 days, by start date)</span></div>
+    <div class="card-body"><div class="rp-chart" role="img" aria-label="CPU hours per day">
+      <% daily.each do |d, v| %><div class="rp-chart__col" title="<%= d %>: <%= v %> CPU hours"><span style="height:<%= (100 * v.to_f / dmax).round %>%"></span><em><%= d[8, 2] %></em></div><% end %>
+    </div></div></div>
+
+  <div class="row g-3">
+    <div class="col-lg-6">
+      <div class="card mb-3"><div class="card-header"><strong>Compute servers</strong></div>
+        <table class="table table-sm mb-0 align-middle"><thead><tr><th>Server</th><th>State</th><th>CPU cores</th><th>Memory</th><th>Load</th></tr></thead><tbody>
+        <% nodes.each do |n, d| %>
+          <tr><td><code><%= h.(n) %></code></td>
+            <td><span class="badge <%= d["state"].to_s =~ /down|drain|fail/ ? "bg-danger" : (d["state"].to_s =~ /alloc|mix/ ? "bg-primary" : "bg-success") %>"><%= h.(d["state"]) %></span><% unless d["reason"].to_s.empty? %><div class="small text-muted"><%= h.(d["reason"]) %></div><% end %></td>
+            <td style="min-width:130px"><%= d["cpus_used"] %> / <%= d["cpus"] %><%= bar.(d["cpus"].to_i > 0 ? 100.0 * d["cpus_used"].to_i / d["cpus"].to_i : 0) %></td>
+            <td><%= gbs.(d["memory_mb"]) %><% if d["free_mb"] %><div class="small text-muted"><%= gbs.(d["free_mb"]) %> free</div><% end %></td>
+            <td><%= h.(d["load"]) %></td></tr>
+        <% end %></tbody></table></div>
+      <div class="card mb-3"><div class="card-header"><strong>Use by account</strong> <span class="text-muted small">(30 days)</span></div>
+        <table class="table table-sm mb-0"><thead><tr><th>Account</th><th class="text-end">Jobs</th><th class="text-end">CPU hours</th></tr></thead><tbody>
+        <% (u30["accounts"] || {}).sort_by { |_, a| -a["cpu_hours"].to_f }.each do |a, d| %>
+          <tr><td><%= h.(a) %><% if (p = (r["projects"] || {})[a]) && !p["title"].to_s.empty? %> <span class="text-muted small"><%= h.(p["title"]) %></span><% end %></td><td class="text-end"><%= d["jobs"] %></td><td class="text-end"><%= d["cpu_hours"] %></td></tr>
+        <% end %></tbody></table></div>
+      <% unless (q["reasons"] || {}).empty? %>
+      <div class="card mb-3"><div class="card-header"><strong>Why jobs are waiting</strong></div>
+        <ul class="list-group list-group-flush small">
+        <% q["reasons"].sort_by { |_, c| -c }.each do |reason, c| %>
+          <li class="list-group-item d-flex justify-content-between"><span><code><%= h.(reason) %></code> <span class="text-muted"><%= {"Resources" => "the servers are full", "Priority" => "others go first (fair share)", "QOSMaxCpuPerUserLimit" => "person at their CPU limit", "QOSMaxMemoryPerUser" => "person at their memory limit", "QOSMaxJobsPerUserLimit" => "person at their job limit", "ReqNodeNotAvail" => "server unavailable"}[reason] %></span></span><strong><%= c %></strong></li>
+        <% end %></ul></div>
+      <% end %>
+    </div>
+    <div class="col-lg-6">
+      <div class="card mb-3"><div class="card-header"><strong>Top people</strong> <span class="text-muted small">(30 days; efficiency = CPU time used ÷ reserved, finished batch jobs)</span></div>
+        <table class="table table-sm mb-0 align-middle"><thead><tr><th>Person</th><th>Account</th><th class="text-end">Jobs</th><th class="text-end">CPU h</th><th class="text-end">Efficiency</th></tr></thead><tbody>
+        <% (u30["users"] || {}).sort_by { |_, d| -d["cpu_hours"].to_f }.first(15).each do |n, d| e = d["efficiency"] %>
+          <tr><td><code><%= h.(n) %></code></td><td class="small"><%= h.(d["account"]) %></td><td class="text-end"><%= d["jobs"] %></td><td class="text-end"><%= d["cpu_hours"] %></td>
+            <td class="text-end"><% if e.nil? %><span class="text-muted">–</span><% else %><span class="badge <%= e >= 70 ? "bg-success" : (e >= 40 ? "bg-warning text-dark" : "bg-danger") %>"><%= e %>%</span><% end %></td></tr>
+        <% end %></tbody></table></div>
+      <div class="card mb-3"><div class="card-header"><strong>Storage</strong> <span class="text-muted small">(<%= st["time"] ? "measured #{h.(st["time"].to_s.sub("T", " "))}" : "not measured yet" %>; jobs refused above <%= st["block_percent"] || 110 %>% of quota)</span></div>
+        <table class="table table-sm mb-0 align-middle"><thead><tr><th>Folder</th><th>Used</th><th style="width:40%">of quota</th></tr></thead><tbody>
+        <% ((st["homes"] || {}).map { |n, e| ["/home/#{n}", e] } + (st["projects"] || {}).map { |n, e| ["/projects/#{n}", e] }).sort_by { |_, e| -e["used_mb"].to_i }.first(15).each do |n, e|
+             pct = e["quota_mb"].to_i > 0 ? 100.0 * e["used_mb"].to_i / e["quota_mb"].to_i : nil %>
+          <tr><td><code class="small"><%= h.(n) %></code></td><td><%= gbs.(e["used_mb"]) %></td>
+            <td><% if pct %><%= bar.(pct, pct >= 100 ? "rp-bar--bad" : (pct >= 80 ? "rp-bar--warn" : "")) %><span class="small text-muted"><%= pct.round %>% of <%= gbs.(e["quota_mb"]) %></span><% else %><span class="small text-muted">no quota</span><% end %></td></tr>
+        <% end %></tbody></table></div>
+      <div class="card mb-3"><div class="card-header"><strong>Current settings</strong> <span class="text-muted small">(change them in <code>.env</code>, then <code>./manage.sh setup</code>)</span></div>
+        <div class="card-body small">
+          <% s = r["settings"] || {} %>
+          Students: <%= h.(s["STUDENT_MAX_CPUS"]) %> CPUs, <%= h.(s["STUDENT_MAX_MEMORY_GB"]) %> GB at a time ·
+          staff: <%= h.(s["STAFF_MAX_CPUS"]) %> CPUs, <%= h.(s["STAFF_MAX_MEMORY_GB"]) %> GB ·
+          sessions up to <%= h.(s["INTERACTIVE_MAX_HOURS"]) %> h, batch jobs up to <%= h.(s["BATCH_MAX_DAYS"]) %> days ·
+          home quota <%= h.(s["HOME_QUOTA_GB_STUDENT"].to_s.empty? ? 20 : s["HOME_QUOTA_GB_STUDENT"]) %> GB (students),
+          <%= h.(s["HOME_QUOTA_GB_STAFF"].to_s.empty? ? 100 : s["HOME_QUOTA_GB_STAFF"]) %> GB (staff) ·
+          /scratch kept <%= h.(s["SCRATCH_MAX_DAYS"].to_s.empty? ? 14 : s["SCRATCH_MAX_DAYS"]) %> days ·
+          job e-mails: <%= h.(s["JOB_EMAILS"].to_s.empty? ? "batch" : s["JOB_EMAILS"]) %> ·
+          administrators: <%= h.((r.dig("people", "admins") || []).join(", ")) %>
+        </div></div>
+    </div>
+  </div>
+<% end %>
+</div>

@@ -3,10 +3,14 @@
 For the ICT team that installs and runs the Research Computing Portal. Every command runs on the server, in the
 install folder (`/opt/research-portal` unless you chose another), as root.
 
-* [Before you start](#before-you-start) · [Sizing](#sizing) · [Install](#install)
-* [Accounts](#accounts) · [Projects](#projects) · [Single sign-on](#single-sign-on)
-* [Fair sharing and limits](#fair-sharing-and-limits) · [GPUs](#gpus) · [Storage](#storage)
-* [Backups](#backups) · [Updates](#updates) · [Monitoring](#monitoring) · [Troubleshooting](#troubleshooting)
+* [Before you start](#before-you-start) · [Sizing](#sizing) · [Install](#install) ·
+  [Try it on your own computer](#try-it-on-your-own-computer)
+* **[Changing settings](#changing-settings)** · [Accounts](#accounts) · [Administrators](#administrators) ·
+  [Projects](#projects) · [Single sign-on](#single-sign-on)
+* [Fair sharing and limits](#fair-sharing-and-limits) · [Job e-mails](#job-e-mails) · [GPUs](#gpus) ·
+  [Storage](#storage) · [Storage quotas](#storage-quotas) · [Adding compute servers](#adding-compute-servers)
+* [The Administration page](#the-administration-page) · [Usage dashboards](#usage-dashboards-grafana) ·
+  [Backups](#backups) · [Updates](#updates) · [Monitoring](#monitoring) · [Troubleshooting](#troubleshooting)
 * [Security notes](#security-notes) · [Command reference](#command-reference)
 
 ## Before you start
@@ -39,7 +43,7 @@ The size of the compute node is taken from the server automatically (all CPUs; m
 
 ```bash
 sudo mkdir -p /opt/research-portal
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.1.0 get-kit
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.2.0 get-kit
 cd /opt/research-portal
 sudo bash install.sh
 ```
@@ -52,10 +56,9 @@ sudo bash install.sh --yes --name "Uganda Martyrs University, Nkozi" --host rese
 ```
 
 The installer writes `.env` (readable by root only) with fresh secrets, starts the services, waits for the
-scheduler and creates a first staff account for you. To try the portal on a laptop or test server, use
-`--host localhost` and open `https://localhost`.
+scheduler and creates a first staff account for you, which is also an [administrator](#administrators).
 
-Every setting is explained in `.env`. After changing it, run `sudo ./manage.sh restart`.
+Every setting is explained in `.env`; see [Changing settings](#changing-settings).
 
 ### What runs
 
@@ -70,6 +73,139 @@ Every setting is explained in `.env`. After changing it, run `sudo ./manage.sh r
 
 Data lives in Docker volumes: `research-portal_home` (home folders), `research-portal_projects`,
 `research-portal_accounts`, `research-portal_db` and a few small ones. `docker volume ls` shows them.
+
+## Try it on your own computer
+
+A laptop or desktop with Docker (Docker Desktop on Windows or macOS, Docker Engine on Linux) and 8 GB of memory
+runs the whole portal for testing:
+
+```bash
+mkdir research-portal-test && cd research-portal-test
+docker run --rm -v "$PWD":/kit wamarobert/research-portal:1.2.0 get-kit
+bash install.sh --yes --host localhost --name "Uganda Martyrs University, Nkozi" --domain umu.ac.ug --demo
+```
+
+(On Linux, put `sudo` in front of the commands.) Open **https://localhost**. The browser warns about the
+certificate the first time: choose *Advanced → Proceed*. Then sign in with one of the **sample accounts** that
+`--demo` creates:
+
+| Account | Sign-in e-mail | Password | Can do |
+|---|---|---|---|
+| Staff, administrator | `gnamuli@umu.ac.ug` | `jzj9-eaq4-5b4a` | everything, plus the Administration page |
+| Student | `2024-b021-10123@umu.ac.ug` | `3hfj-7j3g-kmsb` | sessions and jobs within the student limits |
+| Student | `2024-b021-10124@umu.ac.ug` | `r8p4-695r-8fp8` | the same |
+| Student | `2024-b021-10125@umu.ac.ug` | `dhs4-buf8-jf5f` | the same |
+
+The addresses end in your `--domain` (`umu.ac.ug` in the example). On an existing test install, create them with
+`./manage.sh demo`.
+
+> **These passwords are public** (they are in this guide), so the portal makes sample accounts only when its
+> address is a test address (`localhost`, `*.test`, `*.local`). If you ever forced them onto a real server, run
+> `./manage.sh demo remove`. `./manage.sh status` and the Administration page warn while sample accounts exist.
+
+Things to try: start JupyterLab, VS Code or the Desktop; open a terminal and run `squeue --me`; submit a job with
+the Job Composer; sign in as the staff account and open **Administration** in the "Your account" panel. RStudio
+appears only on x86_64 computers (not on Apple Silicon Macs). To remove the test install:
+`./manage.sh uninstall --purge`.
+
+## Changing settings
+
+All settings live in one file, **`.env`**, in the install folder. It was written by the installer and every line
+in it is explained. To change a setting:
+
+```bash
+cd /opt/research-portal
+sudo nano .env                 # or vi; change the value after the "="
+sudo ./manage.sh setup         # applies most settings; sessions and jobs keep running
+sudo ./manage.sh status        # check that everything is running
+```
+
+Rules for the file: one `NAME=value` per line, no spaces around `=`, values with spaces in double quotes
+(`INSTITUTION_NAME="Uganda Martyrs University, Nkozi"`), `#` starts a comment. Keep it private: it holds the
+secrets (`chmod 600 .env`). `./manage.sh backup` saves `.env` with everything else.
+
+**`setup` or `restart`?** The last column of the table below says which one a setting needs.
+
+* **`./manage.sh setup`** recreates only the scheduler and the portal. Running sessions and jobs continue, and
+  people at most see the dashboard reload. Use it for names, colours, contacts, sign-in, limits, time limits,
+  shares, quotas and e-mail.
+* **`./manage.sh restart`** also restarts the compute server (node1) and the HTTPS front door. It takes about a
+  minute and **stops the sessions and jobs running on the main server** (queued jobs, and jobs on extra compute
+  servers, are kept). It tells you how many are running and asks first. Needed for the compute server's size,
+  `/scratch`, HTTPS and ports, shared storage paths and image versions. Do it when the computer is quiet.
+
+### All settings
+
+| Setting | What it does | Default | Notes | Apply with |
+|---|---|---|---|---|
+| **Your university** | | | | |
+| `INSTITUTION_NAME` | Name on the portal, the sign-in page, slips and e-mails | – | | `setup` |
+| `PORTAL_HOST` | The web address people type | – | Changing it: update DNS and the SSO redirect URI too | `restart` |
+| `ACCOUNT_EMAIL_DOMAIN` | Sign-in addresses are `<ID>@<domain>`; other domains are refused | – | Existing accounts keep their address | `setup` |
+| `SUPPORT_CONTACT` | Who to contact, shown on the sign-in page, dashboard and e-mails | – | | `setup` |
+| `BRAND_COLOUR` | Header and button colour (`#rrggbb`) | `#1d4f91` | Logo and photo: see [CUSTOMISING.md](CUSTOMISING.md) | `setup` |
+| **HTTPS** | | | | |
+| `CADDY_TLS` | `internal` (own certificate) or an e-mail address (Let's Encrypt) | `internal` | See [Certificates](#certificates) | `restart` |
+| `HTTP_PORT`, `HTTPS_PORT` | Ports on the server | `80`, `443` | | `restart` |
+| **Sign-in** | | | | |
+| `LOCAL_PASSWORDS` | Passwords from account slips | `true` | `false` with SSO only | `setup` |
+| `SSO_ISSUER`, `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET`, `SSO_NAME` | The university's single sign-on | empty | See [Single sign-on](#single-sign-on) | `setup` |
+| **The compute server** | | | | |
+| `NODE_CPUS`, `NODE_MEMORY_MB` | What node1 offers to jobs | whole server | `RESERVED_MEMORY_MB` is kept back for the system | `restart` |
+| `NODE_GPUS` | NVIDIA GPUs for jobs | `0` | See [GPUs](#gpus) | `restart` |
+| `NODE_SHM_SIZE` | Shared memory for sessions (PyTorch data loaders need more) | `2gb` | | `restart` |
+| `SCRATCH_DIR` | A fast disk for `/scratch` | Docker volume | | `restart` |
+| `SCRATCH_MAX_DAYS` | Files in `/scratch` untouched this long are deleted daily | `14` | `0` = never | `restart` |
+| **Limits per person** | | | | |
+| `STUDENT_MAX_CPUS`, `STUDENT_MAX_MEMORY_GB`, `STUDENT_MAX_GPUS`, `STUDENT_MAX_JOBS` | What one student may use at a time | 4, 16, 1, 4 | Applied by `restart` (or `./manage.sh setup` without a restart) | `setup` |
+| `STAFF_MAX_CPUS`, `STAFF_MAX_MEMORY_GB`, `STAFF_MAX_GPUS`, `STAFF_MAX_JOBS` | The same for staff | 16, 64, 1, 20 | | `setup` |
+| `INTERACTIVE_MAX_HOURS` | Longest JupyterLab/RStudio/VS Code/Desktop session | `8` | | `setup` |
+| `BATCH_MAX_DAYS` | Longest batch job | `3` | | `setup` |
+| `STUDENT_SHARES`, `STAFF_SHARES`, `RESEARCH_SHARES` | How a busy computer is divided between the groups | 40, 30, 30 | Per project: `./manage.sh project shares` | `setup` |
+| **Storage quotas** | | | | |
+| `HOME_QUOTA_GB_STUDENT`, `HOME_QUOTA_GB_STAFF` | Home folder quota | 20, 100 | `0` = none. One person: `./manage.sh quota set` | `setup` |
+| `PROJECT_QUOTA_GB` | Project folder quota | `500` | | `setup` |
+| `QUOTA_BLOCK_PERCENT` | Above this % of the quota, new jobs are refused | `110` | `0` (or missing, after an upgrade) = only warn | `setup` |
+| **Usage dashboards** | | | | |
+| `GRAFANA`, `COMPOSE_PROFILES`, `GRAFANA_ADMIN_PASSWORD` | Grafana at `/grafana/` | off | Use `./manage.sh monitoring on/off` rather than editing | `monitoring on/off` |
+| **Job e-mails** | | | | |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | The university's mail server | none | Test: `./manage.sh mail-test <address>` | `setup` |
+| `JOB_EMAILS` | `batch` (e-mails for batch jobs) or `off` (only when a job asks) | `batch` | | `setup` |
+| **More compute servers** | | | | |
+| `SLURM_BIND`, `CONTROLLER_ADDRESS` | Let extra compute servers reach the scheduler | `127.0.0.1` | See [Adding compute servers](#adding-compute-servers) | `restart` |
+| `HOME_PATH`, `PROJECTS_PATH`, `ACCOUNTS_PATH` | Folders on shared storage instead of Docker volumes | volumes | Move data first, see [Storage](#storage) | `restart` |
+| **Images** | | | | |
+| `PORTAL_VERSION` | Version of the portal images | current release | Change it only when updating, see [Updates](#updates) | `restart` |
+| `PORTAL_IMAGE`, `NODE_IMAGE` | Your own images, e.g. a node with extra software | official images | See [CUSTOMISING.md](CUSTOMISING.md) | `restart` |
+| **Secrets** (made by the installer) | | | | |
+| `DB_PASSWORD` | Password of the accounting database | random | **Do not change** after installing: the database keeps the old one | – |
+| `OIDC_CLIENT_SECRET`, `OIDC_CRYPTO_PASSPHRASE` | Between the portal and the sign-in service | random | Changing them signs everyone out; harmless otherwise | `setup` |
+
+### Settings for one person, project or server
+
+Some things are not in `.env` because they differ per person; `manage.sh` changes them at once, without a
+restart:
+
+| To change | Command |
+|---|---|
+| Who is an administrator | `./manage.sh admin add gnamuli` / `admin remove …` |
+| A person's or project's storage quota | `./manage.sh quota set u2024-b021-10123 40` (GB; `0` = none) |
+| A project's share of the computer, or its members | `./manage.sh project shares genomics2026 20`, `project add …` |
+| A password | `./manage.sh reset-password <username>` |
+| Compute servers | `./manage.sh node add|remove …` |
+| Usage dashboards | `./manage.sh monitoring on|off` |
+
+### Things that are files, not settings
+
+* **Logo, sign-in photo and welcome text**: put `logo.png`, `login-background.jpg` and `welcome.md` in `branding/`,
+  then `./manage.sh setup` ([CUSTOMISING.md](CUSTOMISING.md)).
+* **Software on the compute servers**: your own node image built on the official one ([CUSTOMISING.md](CUSTOMISING.md)).
+* **Anything else in the containers** (an extra app, a mounted dataset): a `docker-compose.override.yml` next to
+  `docker-compose.yml`; Docker Compose reads it automatically and updates never overwrite it.
+
+Files inside the containers (Slurm's `slurm.conf`, Open OnDemand's configuration) are regenerated from `.env` at
+every start: edits there are lost. If something you need is not a setting,
+[open an issue](https://github.com/data-lab01/research-portal/issues).
 
 ## Accounts
 
@@ -108,6 +244,22 @@ sudo ./manage.sh add-user staff gnamuli "Dr Grace Namuli"
 
 **Students and staff** differ only in their limits (see below) and Slurm account. Lecturers and researchers are
 `staff`.
+
+## Administrators
+
+Administrators see an **Administration** button in the "Your account" panel of the dashboard. It opens a page
+with the compute servers, CPU use, waiting jobs and why they wait, use per account and person with job
+efficiency, storage against quotas and the current settings (see [The Administration page](#the-administration-page)).
+The installer makes your first account an administrator. Others must be staff accounts:
+
+```bash
+sudo ./manage.sh admin add gnamuli okello     # usernames, as list-users shows them
+sudo ./manage.sh admin remove okello
+sudo ./manage.sh admin list
+```
+
+Being an administrator of the portal gives no extra rights on the server or in jobs: changes are still made with
+`manage.sh` on the server.
 
 ## Projects
 
@@ -260,6 +412,25 @@ are) with `sudo rsync -aHAX`, set the paths and start again. Keep owners and per
 portal's account numbers (20100 and up), not to accounts on the host. There are no disk quotas yet;
 `sudo du -sh <home folder>/* | sort -h | tail` finds the biggest users.
 
+## Storage quotas
+
+Home and project folders are measured every hour. Each person sees their use in the "Your account" panel
+(green, then amber above 80 %, red above the quota); administrators see the biggest folders on the
+Administration page; `./manage.sh quota` lists them.
+
+* At **100 %** of the quota the person gets one e-mail (when job e-mails are set up) asking them to make room.
+* Above **`QUOTA_BLOCK_PERCENT`** (110 % by default) new jobs and sessions are refused with a message that says
+  why; running ones continue. The Files app and the terminal keep working, so people can clean up. The block
+  lifts at the next hourly measurement, or at once with `./manage.sh quota measure`.
+
+Defaults come from `.env` (`HOME_QUOTA_GB_STUDENT=20`, `HOME_QUOTA_GB_STAFF=100`, `PROJECT_QUOTA_GB=500`).
+Exceptions: `./manage.sh quota set <username or project> <GB>` (`0` = no quota). These quotas are measured, not
+enforced by the file system: a running job can still go past the quota until the next measurement. Size the disk
+with some room above the sum of quotas.
+
+`/scratch` has no quota but is cleaned daily: files untouched for `SCRATCH_MAX_DAYS` days (14) are deleted on every
+compute server. Tell people that `/scratch` is temporary.
+
 ## Adding compute servers
 
 One server runs everything to start with (`node1`). When people wait too long, add compute servers: each runs only
@@ -286,7 +457,7 @@ Steps:
    sudo ./manage.sh node add node2 10.10.4.12 --cpus 62 --memory-gb 240 --gpus 2
    ```
 
-   This registers `node2`, restarts the scheduler (running jobs keep running) and creates `nodes/node2/`.
+   This registers `node2`, restarts the scheduler (queued and running jobs are kept) and creates `nodes/node2/`.
 3. Copy that folder to the new server. It holds the scheduler's shared key, so copy it securely and delete it here
    afterwards:
 
@@ -309,6 +480,42 @@ Steps:
 Updates: on each compute server set the new `PORTAL_VERSION` in `node.env` and run the same `up -d` command with
 `pull` first (`sudo docker compose -f docker-compose.node.yml --env-file node.env pull`). To retire a server:
 `sudo ./manage.sh node remove node2`, then stop it there with `down`.
+
+## The Administration page
+
+`https://<your address>/pun/sys/dashboard/custom/admin`, or the **Administration** button for administrators.
+It is refreshed every 10 minutes by the controller (`./manage.sh report` refreshes it at once) and shows:
+
+| Part | What it tells you |
+|---|---|
+| Summary | Servers in service, CPU cores in use, running and waiting jobs, people, CPU hours in 30 days, typical wait |
+| CPU hours per day | How busy the computer was over the last 30 days |
+| Compute servers | State, cores in use, memory, load; why a server is out of service |
+| Use by account | CPU hours per group and project |
+| Why jobs are waiting | `Resources` = full (time to add a server); `QOSMax…` = people at their limits |
+| Top people | CPU hours and **efficiency** (CPU time used ÷ reserved, finished batch jobs). Red badges are people to talk to: they reserve cores their programs do not use |
+| Storage | The biggest folders against their quotas |
+| Current settings | Limits, quotas and options as set in `.env` |
+
+Warnings appear at the top when sample accounts exist or no mail server is set.
+
+## Usage dashboards (Grafana)
+
+For longer-term reporting (term by term, per department, for funders), switch on Grafana:
+
+```bash
+sudo ./manage.sh monitoring on
+```
+
+It prints the address (`https://<your address>/grafana/`), the user (`admin`) and a generated password (kept as
+`GRAFANA_ADMIN_PASSWORD` in `.env`). The **Research computer usage** dashboard shows CPU hours per day by account,
+CPU hours by app, jobs by outcome (completed, failed, out of memory, time limit), waiting times by partition and
+the top people, for any time range. It reads Slurm's accounting database directly, so it covers everything since
+the portal was installed.
+
+Add accounts for colleagues in Grafana (*Administration → Users*), as *Viewer* unless they should edit dashboards.
+Grafana's data (users, your own dashboards) is in the volume `research-portal_grafana` and in backups.
+`./manage.sh monitoring off` stops it.
 
 ## Backups
 
@@ -372,6 +579,9 @@ With an e-mail address in `CADDY_TLS`, Caddy gets a free Let's Encrypt certifica
 | `status` says the compute node is `drain` or `down` | `sudo ./manage.sh logs node1`, fix the cause, then `sudo ./manage.sh node resume` |
 | An extra compute server stays `down` | On it: `sudo docker compose -f docker-compose.node.yml --env-file node.env logs`. Usually the firewall (ports 6817/6818), a different `munge.key`, or the clocks differ (use NTP). Then `sudo ./manage.sh node resume node2` |
 | No job e-mails | `sudo ./manage.sh mail-test <address>`; then the controller's `/var/log/slurm/mail.log` |
+| "Cannot start: your home folder is over its storage quota" | The person deletes files (Files app); then `sudo ./manage.sh quota measure`. Or give more: `quota set` |
+| The Administration page says the first report is being prepared | Wait 10 minutes or `sudo ./manage.sh report`; only administrators see it (`admin list`) |
+| Grafana shows "Bad gateway" | `sudo ./manage.sh monitoring on` (it was off), then `sudo ./manage.sh logs grafana` |
 | Browser warns about the certificate | See [Certificates](#certificates) |
 | The portal is slow for everyone | `sudo ./manage.sh status` (memory, disk); `docker stats` shows which container is busy |
 | Changed `.env` but nothing happened | `sudo ./manage.sh restart` |

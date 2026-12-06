@@ -68,6 +68,47 @@ class Files(unittest.TestCase):
         self.assertEqual(os.stat(os.path.join(self.tmp.name, "shadow")).st_mode & 0o777, 0o600)
         self.assertIn("gnamuli gnamuli@example.ac.ug", self.read("emails"))   # for job e-mails
 
+    def test_admin_group(self):
+        self.users["gnamuli"]["admin"] = True
+        rp.write_linux_files(self.users, self.projects)
+        self.assertIn("rp-admins:x:20002:gnamuli", self.read("group"))
+
+    def test_demo_only_on_test_hosts(self):
+        for host in ("localhost", "127.0.0.1", "portal.test", "lab.local"):
+            self.assertTrue(rp.is_test_host(host), host)
+        for host in ("research.umu.ac.ug", "localhost.umu.ac.ug", "10.10.4.12"):
+            self.assertFalse(rp.is_test_host(host), host)
+        os.environ["PORTAL_HOST"], os.environ["ACCOUNT_EMAIL_DOMAIN"] = "research.example.ac.ug", "example.ac.ug"
+        with self.assertRaises(SystemExit):
+            rp.cmd_demo(types.SimpleNamespace(action="add", force=False))
+
+    def test_quotas(self):
+        os.environ.update(HOME_QUOTA_GB_STUDENT="20", HOME_QUOTA_GB_STAFF="100", PROJECT_QUOTA_GB="0")
+        self.assertEqual(rp.quota_mb("home", "x", {"role": "student"}), 20480)
+        self.assertEqual(rp.quota_mb("home", "x", {"role": "staff", "quota_gb": 5}), 5120)
+        self.assertEqual(rp.quota_mb("project", "p", {}), 0)
+        entries = {"a": {"used_mb": 23000, "quota_mb": 20480}, "b": {"used_mb": 21000, "quota_mb": 20480},
+                   "c": {"used_mb": 99999, "quota_mb": 0}}
+        self.assertEqual(rp.over_quota(entries, 110), ["a"])
+        self.assertEqual(rp.over_quota(entries, 100), ["a", "b"])
+
+    def test_usage_summary(self):
+        import datetime as dt
+        today = dt.date(2026, 12, 6)
+        rows = [{"User": "u1", "Account": "students", "State": "COMPLETED", "Submit": "2026-12-05T10:00:00",
+                 "Start": "2026-12-05T10:10:00", "ElapsedRaw": "3600", "AllocCPUS": "4", "TotalCPU": "02:00:00",
+                 "JobName": "fit.sh"},
+                {"User": "u1", "Account": "students", "State": "CANCELLED", "Submit": "2026-12-06T09:00:00",
+                 "Start": "2026-12-06T09:00:00", "ElapsedRaw": "1800", "AllocCPUS": "2", "TotalCPU": "",
+                 "JobName": "sys/dashboard/sys/rp_jupyter"}]
+        r = rp.summarise_jobs(rows, today)
+        self.assertEqual(r["users"]["u1"]["cpu_hours"], 5.0)
+        self.assertEqual(r["users"]["u1"]["efficiency"], 50)        # 2 CPU-hours used of 4 reserved
+        self.assertEqual(r["batch_cpu_hours"], 4.0)
+        self.assertEqual(r["interactive_cpu_hours"], 1.0)
+        self.assertEqual(r["daily_cpu_hours"]["2026-12-05"], 4.0)
+        self.assertEqual(len(r["daily_cpu_hours"]), 30)
+
     def test_extra_nodes(self):
         args = lambda **k: types.SimpleNamespace(**{"action": "add", "name": "node2", "address": "10.10.4.12", "cpus": 32,
                                         "memory_gb": 120, "gpus": 2, **k})

@@ -1,28 +1,97 @@
 
-/* ---- Research Computing Portal look (BRAND is replaced with BRAND_COLOUR from .env) ---- */
-.theme-body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2733;
-  background: radial-gradient(1000px 500px at 10% -10%, #dbe6f3, transparent 60%), #f4f7fa; min-height: 100vh; }
-.theme-navbar { background: BRAND; color: #fff; height: 60px; box-shadow: none; display: flex; align-items: center;
-  gap: 12px; padding: 0 24px; }
-.theme-navbar__logo { height: 36px; max-height: 36px; border-radius: 8px; }
-.rp-brand { display: flex; flex-direction: column; line-height: 1.2; font-size: 15px; }
-.rp-brand span { font-size: 12.5px; opacity: .85; }
-.dex-container { max-width: 420px; margin: 56px auto; padding: 0 16px; }
-.theme-panel { background: #fff; border: 1px solid #e3e8ee; border-top: 4px solid BRAND; border-radius: 14px;
-  box-shadow: 0 12px 32px rgba(16, 24, 40, .08); padding: 32px 36px; text-align: left; }
-.theme-heading { font-size: 22px; font-weight: 650; margin: 0 0 4px; }
-.rp-lead { color: #4a5562; font-size: 14px; margin: 0 0 8px; }
-.rp-help { color: #6b7684; font-size: 13px; margin: 18px 0 0; }
-.theme-form-row { margin: 16px 0; }
-.theme-form-label { text-align: left; font-size: 13.5px; font-weight: 600; color: #333d48; margin-bottom: 6px; width: auto; }
-.theme-form-input { width: 100%; box-sizing: border-box; height: 42px; font-size: 15px; border: 1px solid #c9d2dc;
-  border-radius: 8px; box-shadow: none; color: #1d2733; }
-.theme-form-input:focus { outline: 2px solid BRAND; outline-offset: 1px; border-color: BRAND; }
-.theme-btn--primary { background: BRAND; border-radius: 8px; width: 100%; min-width: 0; height: 44px; font-size: 15px;
-  font-weight: 600; margin-top: 6px; }
-.theme-btn--primary:hover { background: BRAND; filter: brightness(1.12); }
-.theme-btn-provider { width: 100%; border: 1px solid #c9d2dc; border-radius: 8px; height: 46px; color: #1d2733; }
-.theme-btn-provider:hover { border-color: BRAND; color: BRAND; }
-.dex-error-box { border-radius: 8px; background: #fdecec; color: #8a1f1f; border: 1px solid #f3c2c2;
-  font-size: 13.5px; padding: 10px 12px; margin: 8px 0; }
-.theme-link-back { margin-top: 14px; text-align: center; }
+/* ---- Research Computing Portal sign-in (BRAND is replaced with BRAND_COLOUR from .env) ---- */
+.rp-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  color: #16202b; background: #f5f7fa; min-height: 100vh; -webkit-font-smoothing: antialiased; }
+.rp-split { display: grid; grid-template-columns: minmax(380px, 46%) 1fr; min-height: 100vh; }
+
+/* brand panel */
+.rp-hero, .rp-hero--photo { position: relative; overflow: hidden; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; padding: 40px 56px; isolation: isolate;
+  background: linear-gradient(150deg, BRAND 0%, color-mix(in srgb, BRAND 62%, #000) 100%); }
+.rp-hero::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .16;
+  background-image: radial-gradient(rgba(255,255,255,.9) 1px, transparent 1.4px); background-size: 22px 22px;
+  mask-image: linear-gradient(160deg, #000 10%, transparent 75%); -webkit-mask-image: linear-gradient(160deg, #000 10%, transparent 75%); }
+.rp-hero::after { content: ""; position: absolute; z-index: -1; width: 620px; height: 620px; right: -220px; bottom: -260px;
+  border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.18), transparent 65%); }
+.rp-hero--photo { background: linear-gradient(160deg, color-mix(in srgb, BRAND 82%, transparent),
+  color-mix(in srgb, BRAND 55%, #000) 90%), url("background.jpg") center / cover no-repeat; }
+.rp-hero__top { display: flex; align-items: center; gap: 14px; }
+.rp-hero__logo { width: 46px; height: 46px; border-radius: 12px; object-fit: contain; background: rgba(255,255,255,.12);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.18); }
+.rp-hero__brand { display: flex; flex-direction: column; line-height: 1.25; }
+.rp-hero__brand strong { font-size: 16px; font-weight: 650; letter-spacing: .1px; }
+.rp-hero__brand span { font-size: 13.5px; opacity: .82; }
+.rp-hero__middle { max-width: 520px; padding: 48px 0; }
+.rp-hero h1 { font-size: clamp(28px, 3.1vw, 42px); line-height: 1.12; font-weight: 700; letter-spacing: -.6px; margin: 0 0 18px; }
+.rp-hero__middle p { font-size: 16.5px; line-height: 1.6; opacity: .88; margin: 0 0 28px; }
+.rp-apps { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.rp-apps li { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 999px;
+  background: rgba(255,255,255,.12); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); font-size: 14px; font-weight: 550;
+  backdrop-filter: blur(4px); }
+.rp-apps svg { width: 18px; height: 18px; flex: none; }
+.rp-hero__bottom { font-size: 13px; opacity: .75; }
+
+/* form side */
+.rp-main { display: flex; align-items: center; justify-content: center; padding: 40px 24px;
+  background: radial-gradient(900px 480px at 100% 0%, color-mix(in srgb, BRAND 9%, transparent), transparent 70%), #f5f7fa; }
+.rp-container { width: 100%; max-width: 420px; margin: 0; padding: 0; }
+.rp-card.theme-panel { background: #fff; border: 1px solid #e4e9ef; border-radius: 18px; text-align: left;
+  box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 18px 48px -12px rgba(16,24,40,.14); padding: 40px 40px 34px; margin: 0; }
+.rp-card .theme-heading { font-size: 26px; font-weight: 700; letter-spacing: -.4px; margin: 0 0 6px; color: #101820; }
+.rp-lead { color: #556170; font-size: 14.5px; line-height: 1.5; margin: 0 0 22px; }
+.rp-card .theme-form-row { margin: 0 0 18px; }
+.rp-card .theme-form-label { text-align: left; font-size: 13.5px; font-weight: 600; color: #2a3440; margin: 0 0 7px; width: auto; }
+.rp-field { position: relative; }
+.rp-field__icon { position: absolute; left: 13px; top: 50%; width: 19px; height: 19px; transform: translateY(-50%);
+  color: #8692a0; pointer-events: none; }
+.rp-card .theme-form-input { width: 100%; box-sizing: border-box; height: 48px; padding: 0 64px 0 42px; font-size: 15.5px;
+  border: 1px solid #cdd5df; border-radius: 10px; background: #fbfcfd; box-shadow: none; color: #16202b;
+  transition: border-color .15s, box-shadow .15s, background .15s; }
+.rp-card .theme-form-input::placeholder { color: #a3adb8; }
+.rp-card .theme-form-input:focus { outline: none; background: #fff; border-color: BRAND;
+  box-shadow: 0 0 0 4px color-mix(in srgb, BRAND 16%, transparent); }
+.rp-field:focus-within .rp-field__icon { color: BRAND; }
+.rp-reveal { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: transparent; color: #556170; font: 600 13px/1 inherit; cursor: pointer; }
+.rp-reveal:hover, .rp-reveal:focus-visible { background: #eef2f6; color: BRAND; outline: none; }
+.rp-card .theme-btn--primary { display: block; width: 100%; min-width: 0; height: 50px; margin: 8px 0 0; border: 0;
+  border-radius: 10px; background: BRAND; color: #fff; font-size: 15.5px; font-weight: 650; letter-spacing: .1px; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16,24,40,.12), 0 8px 20px -8px color-mix(in srgb, BRAND 70%, transparent);
+  transition: filter .15s, transform .05s; }
+.rp-card .theme-btn--primary:hover { background: BRAND; filter: brightness(1.1); }
+.rp-card .theme-btn--primary:active { transform: translateY(1px); }
+.rp-card .theme-btn--primary:focus-visible { outline: 3px solid color-mix(in srgb, BRAND 40%, transparent); outline-offset: 2px; }
+.rp-card .theme-btn--primary[disabled] { opacity: .75; cursor: wait; }
+.rp-card .dex-error-box { border-radius: 10px; background: #fef1f1; color: #8f1d1d; border: 1px solid #f6c9c9;
+  font-size: 13.5px; line-height: 1.45; padding: 11px 13px; margin: 0 0 14px; text-align: left; width: auto; max-width: none; box-sizing: border-box; }
+.rp-help { color: #6a7584; font-size: 13px; line-height: 1.5; margin: 22px 0 0; padding-top: 18px; border-top: 1px solid #edf0f4; }
+.rp-link, .rp-help a { color: BRAND; text-decoration: none; font-weight: 600; }
+.rp-link:hover { text-decoration: underline; }
+.theme-link-back { margin-top: 16px; text-align: center; font-size: 14px; }
+.rp-legal { text-align: center; color: #8a94a1; font-size: 12px; margin: 18px 0 0; }
+
+/* choose how to sign in */
+.rp-providers { display: grid; gap: 12px; }
+.rp-provider { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid #d6dde6; border-radius: 12px;
+  color: #16202b; text-decoration: none; background: #fff; transition: border-color .15s, box-shadow .15s, transform .1s; }
+.rp-provider:hover, .rp-provider:focus-visible { border-color: BRAND; outline: none;
+  box-shadow: 0 0 0 4px color-mix(in srgb, BRAND 12%, transparent); }
+.rp-provider svg { width: 26px; height: 26px; flex: none; color: BRAND; }
+.rp-provider span { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.rp-provider strong { font-size: 15px; }
+.rp-provider small { font-size: 12.5px; color: #6a7584; }
+.rp-provider i { font-style: normal; color: #9aa4b0; font-size: 18px; transition: transform .15s, color .15s; }
+.rp-provider:hover i { transform: translateX(3px); color: BRAND; }
+.rp-provider--sso { order: -1; }
+
+/* phones and small windows: the brand panel becomes a header */
+@media (max-width: 900px) {
+  .rp-split { grid-template-columns: 1fr; }
+  .rp-hero, .rp-hero--photo { padding: 22px 22px 26px; }
+  .rp-hero__middle { padding: 20px 0 0; }
+  .rp-hero h1 { font-size: 24px; margin-bottom: 8px; }
+  .rp-hero__middle p, .rp-hero__bottom, .rp-apps { display: none; }
+  .rp-main { align-items: flex-start; padding: 24px 16px 40px; }
+  .rp-card.theme-panel { padding: 28px 22px 24px; border-radius: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

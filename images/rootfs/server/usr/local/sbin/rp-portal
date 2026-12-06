@@ -143,6 +143,13 @@ dashboard_layout:
           widgets: [pinned_apps, sessions, motd]
         - width: 4
           widgets: [rp_limits]
+# the Administration page (/pun/sys/dashboard/custom/admin): shown in full to members of rp-admins only
+custom_pages:
+  admin:
+    rows:
+      - columns:
+          - width: 12
+            widgets: [rp_admin]
 CONF
 mkdir -p /etc/ood/config/locales
 html_inst=$(printf '%s' "$INSTITUTION" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g')
@@ -187,4 +194,7 @@ echo "node1 $(cut -d' ' -f1,2 /etc/ssh/rp-node-keys/ssh_host_ed25519_key.pub)" >
 wait_for_file /etc/slurm/slurm.conf "the Slurm configuration from the controller"
 start_munge
 log "starting Apache (port 443, behind Caddy) for https://$HOST"
+# per-user portal processes (PUNs) do not survive a restart, but their socket and pid files do: left behind, they
+# make Apache send everyone who was signed in to a dead socket ("Service Unavailable"). Start clean.
+find /var/run/ondemand-nginx /var/tmp/ondemand-nginx -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
 exec /usr/sbin/httpd -DFOREGROUND

@@ -14,6 +14,7 @@ OUT = "/out"
 HOME = "/home"
 PROJ = "/projects"
 ROLES = {"student": ("students", 20000), "staff": ("staff", 20001)}
+ADMIN_GROUP, ADMIN_GID = "rp-admins", 20002      # may open the portal's Administration page
 FIRST_UID, FIRST_PROJECT_GID = 20100, 21000
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,30}$")
 
@@ -58,6 +59,7 @@ def write_linux_files(users, projects):
     for role, (group, gid) in ROLES.items():
         members = sorted(u for u, d in users.items() if d["role"] == role)
         gr.append(f"{group}:x:{gid}:{','.join(members)}")
+    gr.append(f"{ADMIN_GROUP}:x:{ADMIN_GID}:{','.join(sorted(u for u, d in users.items() if d.get('admin')))}")
     for p, d in sorted(projects.items()):
         gr.append(f"{p}:x:{d['gid']}:{','.join(sorted(d['members']))}")
     for u, d in sorted(users.items(), key=lambda kv: kv[1]["uid"]):
@@ -231,8 +233,44 @@ def write_dex_theme():
     with open(os.path.join(theme, "favicon.png"), "wb") as f:
         f.write(solid_png([int(colour[i:i + 2], 16) for i in (1, 3, 5)]))
     shutil.copy(os.path.join(tmp, "themes", "light", "logo.png"), os.path.join(theme, "logo.png"))
+    # the university's own photo for the brand panel (branding/login-background.jpg), if there is one
+    photo = next((f for f in ("/campus-branding/login-background.jpg", "/campus-branding/login-background.png")
+                  if os.path.exists(f)), None)
+    if photo:
+        shutil.copy(photo, os.path.join(theme, "background.jpg"))
+    fill = {"__INSTITUTION__": html.escape(env("INSTITUTION_NAME", "the university")),
+            "__SUPPORT__": html.escape(env("SUPPORT_CONTACT", "the ICT help desk")),
+            "__DOMAIN__": html.escape(env("ACCOUNT_EMAIL_DOMAIN", "university.ac.ug")),
+            "__BACKGROUND__": "--photo" if photo else "",
+            "__APPS__": login_apps()}
+    for name in os.listdir(os.path.join(tmp, "templates")):
+        path = os.path.join(tmp, "templates", name)
+        with open(path) as f:
+            text = f.read()
+        for k, v in fill.items():
+            text = text.replace(k, v)
+        with open(path, "w") as f:
+            f.write(text)
     shutil.rmtree(dst, ignore_errors=True)
     os.replace(tmp, dst)
+
+
+LOGIN_ICONS = {
+    "JupyterLab": '<path d="M5 8.5c3.5-3 10.5-3 14 0M5 15.5c3.5 3 10.5 3 14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="18.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="5.5" cy="20" r="1.2" fill="currentColor"/>',
+    "RStudio": '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 16.5v-9h3.2a2.6 2.6 0 0 1 0 5.2H9.5m3.2 0 2.8 3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    "VS Code": '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    "Linux desktop": '<rect x="3" y="4.5" width="18" height="12" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20h6M12 16.5V20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    "Terminal": '<rect x="3" y="4.5" width="18" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7 10 3 2.5L7 15M12.5 15H17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    "Batch jobs": '<path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="18.5" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+}
+
+
+def login_apps():
+    """App pills for the sign-in page. RStudio Server exists only for x86_64 (the compute node's processor is
+    normally the controller's: they run on the same server)."""
+    import platform
+    names = [n for n in LOGIN_ICONS if n != "RStudio" or platform.machine() == "x86_64"]
+    return "".join(f'<li><svg viewBox="0 0 24 24" aria-hidden="true">{LOGIN_ICONS[n]}</svg>{n}</li>' for n in names)
 
 
 # ------------------------------------------------------------------ home and project folders
@@ -506,6 +544,289 @@ def cmd_node(a):
     atomic_write(os.path.join(ACC, "nodes.tsv"), "".join(f"{n} {d['address']}\n" for n, d in sorted(nodes.items())))
 
 
+# ------------------------------------------------------------------ administrators
+def cmd_admin(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    if a.action == "list":
+        admins = sorted(u for u, d in users.items() if d.get("admin"))
+        print("Administrators (Administration page in the portal): " + (", ".join(admins) or "none yet"))
+        return
+    for u in a.users:
+        if u not in users:
+            die(f"no account '{u}'")
+        if a.action == "add" and users[u]["role"] != "staff":
+            die(f"{u} is a student account; administrators must be staff")
+        users[u]["admin"] = a.action == "add"
+        print(f"{u}: {'now an administrator' if a.action == 'add' else 'no longer an administrator'}")
+    save(users, projects)
+
+
+# ------------------------------------------------------------------ sample accounts for trying the portal
+# The same logins are printed in the documentation, so they must never exist on a real server: `rp demo` works
+# only when the portal's address is a test address (localhost, *.test, *.local), unless --force.
+DEMO = [("staff", "gnamuli", "Dr Grace Namuli", "jzj9-eaq4-5b4a"),
+        ("student", "2024-B021-10123", "Achieng Sarah", "3hfj-7j3g-kmsb"),
+        ("student", "2024-B021-10124", "Okello James", "r8p4-695r-8fp8"),
+        ("student", "2024-B021-10125", "Nakato Ruth", "dhs4-buf8-jf5f")]
+
+
+def is_test_host(host):
+    host = host.lower().split(":")[0]
+    return host in ("localhost", "127.0.0.1", "::1") or host.endswith((".test", ".local", ".localhost"))
+
+
+def cmd_demo(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    domain = env("ACCOUNT_EMAIL_DOMAIN") or die("ACCOUNT_EMAIL_DOMAIN is not set")
+    if a.action == "remove":
+        gone = [u for u, d in users.items() if d.get("demo")]
+        for u in gone:
+            subprocess.run(["scancel", "-u", u], check=False)
+            sacctmgr("delete", "user", u, check=False)
+            del users[u]
+        save(users, projects)
+        print(f"Removed {len(gone)} sample account(s); their home folders are kept")
+        return
+    if not is_test_host(env("PORTAL_HOST")) and not a.force:
+        die(f"sample accounts have published passwords, so they are only made on a test install (PORTAL_HOST is "
+            f"'{env('PORTAL_HOST')}'). Use --force only on a machine nobody else can reach.")
+    taken = {d["uid"] for d in users.values()}
+    for role, ident, name, pw in DEMO:
+        u = username_for(ident)
+        if u not in users:
+            uid = max(taken | {FIRST_UID - 1}) + 1
+            taken.add(uid)
+            users[u] = {"role": role, "name": name, "email": f"{ident.lower()}@{domain}", "uid": uid,
+                        "created": datetime.date.today().isoformat()}
+        users[u].update(hash=bcrypt_hash(pw), demo=True)
+        if role == "staff":
+            users[u]["admin"] = True
+    save(users, projects)
+    for role, ident, name, pw in DEMO:
+        u = username_for(ident)
+        make_home(u, users[u])
+        slurm_user(u, users[u], projects)
+    print("Sample accounts ready (remove them with: ./manage.sh demo remove):")
+    for role, ident, name, pw in DEMO:
+        print(f"  {role:8} {ident.lower() + '@' + domain:34} {pw}")
+
+
+# ------------------------------------------------------------------ storage quotas
+def gb(v):
+    return round(v / 1024, 1)
+
+
+def quota_mb(kind, name, d):
+    """Quota in MB (0 = none): a value set with `rp quota set`, else the default from .env for the kind of folder."""
+    if d.get("quota_gb") is not None:
+        return int(float(d["quota_gb"]) * 1024)
+    if kind == "project":
+        key, default = "PROJECT_QUOTA_GB", "500"
+    elif d.get("role") == "staff":
+        key, default = "HOME_QUOTA_GB_STAFF", "100"
+    else:
+        key, default = "HOME_QUOTA_GB_STUDENT", "20"
+    try:
+        return int(float(env(key, default) or 0) * 1024)
+    except ValueError:
+        return 0
+
+
+def du_mb(path):
+    r = subprocess.run(["du", "-sxm", path], capture_output=True, text=True)
+    try:
+        return int(r.stdout.split()[0])
+    except (IndexError, ValueError):
+        return 0
+
+
+def over_quota(entries, block_percent):
+    """Names whose use is above block_percent of their quota (quota 0 = unlimited)."""
+    return sorted(n for n, e in entries.items() if e["quota_mb"] and e["used_mb"] * 100 > e["quota_mb"] * block_percent)
+
+
+def cmd_measure(a):
+    """Measure home and project folders (run hourly by the controller); warn and block as set in .env."""
+    users, projects = load("users.json", {}), load("projects.json", {})
+    homes = {u: {"used_mb": du_mb(os.path.join(HOME, u)), "quota_mb": quota_mb("home", u, d)} for u, d in users.items()}
+    projs = {p: {"used_mb": du_mb(os.path.join(PROJ, p)), "quota_mb": quota_mb("project", p, d)} for p, d in projects.items()}
+    block = int(env("QUOTA_BLOCK_PERCENT", "0") or 0)   # missing (upgrades) = warn only
+    blocked = ([f"user:{u}" for u in over_quota(homes, block)] + [f"account:{p}" for p in over_quota(projs, block)]) if block else []
+    data = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "block_percent": block,
+            "homes": homes, "projects": projs}
+    atomic_write(os.path.join(ACC, "storage.json"), json.dumps(data, indent=1, sort_keys=True))
+    atomic_write("/run/rp-over-quota", "".join(x + "\n" for x in blocked))
+    # one e-mail when an account first goes over its quota (again after it has come back under)
+    state = load(".quota-warned.json", {})
+    warn = {u for u in over_quota(homes, 100)}
+    for u in sorted(warn - set(state)):
+        quota_mail(u, users[u], homes[u], block)
+    atomic_write(os.path.join(ACC, ".quota-warned.json"), json.dumps({u: data["time"] for u in warn}), 0o600)
+    if not a.quiet:
+        print(f"Measured {len(homes)} home and {len(projs)} project folders; over quota: "
+              f"{', '.join(sorted(warn)) or 'none'}; jobs blocked: {', '.join(blocked) or 'none'}")
+
+
+def quota_mail(u, d, e, block):
+    try:
+        import importlib.machinery
+        mail = importlib.machinery.SourceFileLoader("rpmail", "/usr/local/sbin/rp-mail").load_module()
+        c = mail.conf()
+        if not c.get("SMTP_HOST"):
+            return
+        text = (f"Your home folder on the research computer uses {gb(e['used_mb'])} GB; your quota is "
+                f"{gb(e['quota_mb'])} GB.\n\nPlease delete or download files you no longer need (Files on the "
+                f"dashboard shows folder sizes; in a terminal: du -sh ~/* | sort -h).\n")
+        if block:
+            text += (f"Above {block}% of the quota, new jobs and sessions cannot start until you make room. The Files "
+                     f"app keeps working.\n")
+        text += f"\nQuestions: {env('SUPPORT_CONTACT', 'the ICT help desk')}\n-- Research Computing, {env('INSTITUTION_NAME')}"
+        mail.send(c, d["email"], "Research computer: your home folder is over its quota", text)
+    except Exception as ex:                                  # a mail problem must not stop the measurement
+        print(f"quota e-mail to {u} failed: {ex}", file=sys.stderr)
+
+
+def cmd_quota(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    if a.action == "set":
+        if a.name in users:
+            users[a.name]["quota_gb"] = a.gb
+        elif a.name in projects:
+            projects[a.name]["quota_gb"] = a.gb
+        else:
+            die(f"no account or project '{a.name}'")
+        save(users, projects)
+        print(f"{a.name}: quota {a.gb:g} GB" + (" (no limit)" if a.gb == 0 else ""))
+        return
+    st = load("storage.json", {})
+    if not st:
+        die("not measured yet (the controller measures every hour; or: ./manage.sh quota measure)")
+    print(f"Measured {st['time']}. Jobs are refused above {st.get('block_percent', 110)}% of the quota.\n")
+    for title, part in (("HOME FOLDERS", st["homes"]), ("PROJECTS", st["projects"])):
+        rows = sorted(part.items(), key=lambda kv: -kv[1]["used_mb"])
+        print(f"{title:22} {'USED':>9} {'QUOTA':>9} {'USE%':>5}")
+        for n, e in rows[: a.top]:
+            pct = f"{e['used_mb'] * 100 // e['quota_mb']}%" if e["quota_mb"] else "-"
+            print(f"{n:22} {gb(e['used_mb']):>7}GB {(str(gb(e['quota_mb'])) + 'GB') if e['quota_mb'] else 'none':>9} {pct:>5}")
+        print()
+
+
+# ------------------------------------------------------------------ report for the Administration page
+def parse_time(t):
+    try:
+        return datetime.datetime.fromisoformat(t)
+    except (TypeError, ValueError):
+        return None
+
+
+def summarise_jobs(rows, today):
+    """rows: dicts from sacct (main job lines). Usage per account and person, a daily series, and efficiency."""
+    acc, users, days = {}, {}, {}
+    for i in range(30):
+        days[(today - datetime.timedelta(days=29 - i)).isoformat()] = 0.0
+    waits, interactive_h, batch_h = [], 0.0, 0.0
+    for r in rows:
+        el, cpus = int(r.get("ElapsedRaw") or 0), int(r.get("AllocCPUS") or 0)
+        h = el * cpus / 3600
+        st = parse_time(r.get("Start"))
+        sub = parse_time(r.get("Submit"))
+        if st and sub and st >= sub:
+            waits.append((st - sub).total_seconds() / 60)
+        if st and st.date().isoformat() in days:
+            days[st.date().isoformat()] += h
+        is_session = (r.get("JobName") or "").startswith("sys/dashboard/")
+        if is_session:
+            interactive_h += h
+        else:
+            batch_h += h
+        a = acc.setdefault(r.get("Account") or "-", {"cpu_hours": 0.0, "jobs": 0})
+        a["cpu_hours"] += h
+        a["jobs"] += 1
+        u = users.setdefault(r.get("User") or "-", {"cpu_hours": 0.0, "jobs": 0, "eff_cpu": 0.0, "eff_alloc": 0.0,
+                                                    "account": r.get("Account") or "-"})
+        u["cpu_hours"] += h
+        u["jobs"] += 1
+        state = (r.get("State") or "").split()[0]
+        if not is_session and state == "COMPLETED" and el >= 60 and cpus:
+            u["eff_cpu"] += cpu_seconds(r.get("TotalCPU", ""))
+            u["eff_alloc"] += el * cpus
+    for u in users.values():
+        u["efficiency"] = round(100 * u["eff_cpu"] / u["eff_alloc"]) if u["eff_alloc"] else None
+        del u["eff_cpu"], u["eff_alloc"]
+        u["cpu_hours"] = round(u["cpu_hours"], 1)
+    for a in acc.values():
+        a["cpu_hours"] = round(a["cpu_hours"], 1)
+    waits.sort()
+    return {"accounts": acc, "users": users, "daily_cpu_hours": {k: round(v, 1) for k, v in days.items()},
+            "interactive_cpu_hours": round(interactive_h, 1), "batch_cpu_hours": round(batch_h, 1),
+            "median_wait_minutes": round(waits[len(waits) // 2], 1) if waits else None, "jobs": len(rows)}
+
+
+def cpu_seconds(t):
+    if not t:
+        return 0
+    days = 0
+    if "-" in t:
+        d, t = t.split("-", 1)
+        days = int(d)
+    parts = [float(x) for x in t.split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    return days * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def run_lines(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.splitlines()
+
+
+def cmd_report(a):
+    """Everything the Administration page shows, as /accounts/report.json (readable by administrators only)."""
+    users, projects = load("users.json", {}), load("projects.json", {})
+    today = datetime.date.today()
+    fields = "JobID,User,Account,Partition,State,Submit,Start,ElapsedRaw,AllocCPUS,TotalCPU,JobName"
+    rows = []
+    for line in run_lines(["sacct", "-a", "-n", "-P", "-S", (today - datetime.timedelta(days=29)).isoformat(),
+                           "-E", "now", "-o", fields]):
+        r = dict(zip(fields.split(","), line.split("|")))
+        if "." not in r.get("JobID", ".") and r.get("User"):
+            rows.append(r)
+    nodes = {}
+    for line in run_lines(["sinfo", "-N", "-h", "-o", "%N|%t|%C|%m|%e|%O|%G|%E"]):
+        n, state, cpus, mem, free, load_, gres, reason = (line.split("|") + [""] * 8)[:8]
+        alloc, idle, other, total = (cpus.split("/") + ["0"] * 4)[:4]
+        nodes[n] = {"state": state, "cpus_used": int(alloc), "cpus": int(total), "memory_mb": int(mem or 0),
+                    "free_mb": int(free) if free.isdigit() else None, "load": load_, "gres": gres,
+                    "reason": "" if reason == "none" else reason}
+    queue = {"running": 0, "pending": 0, "reasons": {}}
+    for line in run_lines(["squeue", "-h", "-o", "%T|%r"]):
+        st, reason = (line.split("|") + [""])[:2]
+        if st == "RUNNING":
+            queue["running"] += 1
+        elif st == "PENDING":
+            queue["pending"] += 1
+            queue["reasons"][reason] = queue["reasons"].get(reason, 0) + 1
+    data = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "nodes": nodes, "queue": queue,
+            "people": {"students": sum(d["role"] == "student" for d in users.values()),
+                       "staff": sum(d["role"] == "staff" for d in users.values()),
+                       "admins": sorted(u for u, d in users.items() if d.get("admin")),
+                       "demo": sorted(u for u, d in users.items() if d.get("demo"))},
+            "projects": {p: {"members": len(d["members"]), "title": d.get("title", ""), "shares": d.get("shares", 1)}
+                         for p, d in projects.items()},
+            "usage_30_days": summarise_jobs(rows, today),
+            "storage": load("storage.json", {}),
+            "settings": {k: env(k) for k in ("STUDENT_MAX_CPUS", "STUDENT_MAX_MEMORY_GB", "STAFF_MAX_CPUS",
+                                              "STAFF_MAX_MEMORY_GB", "INTERACTIVE_MAX_HOURS", "BATCH_MAX_DAYS",
+                                              "HOME_QUOTA_GB_STUDENT", "HOME_QUOTA_GB_STAFF", "PROJECT_QUOTA_GB",
+                                              "SCRATCH_MAX_DAYS", "JOB_EMAILS")},
+            "mail": bool(env("SMTP_HOST")), "grafana": env("GRAFANA", "off").lower() == "on",
+            "host": env("PORTAL_HOST")}
+    path = os.path.join(ACC, "report.json")
+    atomic_write(path, json.dumps(data, indent=1, sort_keys=True), 0o640)
+    os.chown(path, 0, ADMIN_GID)
+    if not a.quiet:
+        print(f"Report written: {len(rows)} jobs in 30 days, {len(nodes)} compute server(s)")
+
+
 def cmd_setup(a):
     users, projects = load("users.json", {}), load("projects.json", {})
     save(users, projects)
@@ -579,6 +900,26 @@ def main():
     s.add_argument("--memory-gb", type=int)
     s.add_argument("--gpus", type=int, default=0)
     s.set_defaults(fn=cmd_node)
+    s = sub.add_parser("admin", help="who may open the Administration page")
+    s.add_argument("action", choices=["list", "add", "remove"])
+    s.add_argument("users", nargs="*")
+    s.set_defaults(fn=cmd_admin)
+    s = sub.add_parser("demo", help="sample accounts with published passwords, for test installs only")
+    s.add_argument("action", choices=["add", "remove"], nargs="?", default="add")
+    s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_demo)
+    s = sub.add_parser("quota", help="storage use and quotas")
+    s.add_argument("action", choices=["show", "set"], nargs="?", default="show")
+    s.add_argument("name", nargs="?")
+    s.add_argument("gb", nargs="?", type=float)
+    s.add_argument("--top", type=int, default=25)
+    s.set_defaults(fn=cmd_quota)
+    s = sub.add_parser("measure", help="measure folders against quotas (the controller does it hourly)")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(fn=cmd_measure)
+    s = sub.add_parser("report", help="write the Administration page's data (the controller does it every 10 minutes)")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(fn=cmd_report)
     s = sub.add_parser("limits", help="show limits, partitions and fair shares")
     s.set_defaults(fn=cmd_limits)
     s = sub.add_parser("usage", help="CPU hours used per account and user")
@@ -587,6 +928,10 @@ def main():
     a = ap.parse_args()
     if a.cmd == "project" and a.action != "list" and not a.name:
         die("give the project name")
+    if a.cmd == "quota" and a.action == "set" and (not a.name or a.gb is None or a.gb < 0):
+        die("usage: quota set <username or project> <GB>   (0 = no limit)")
+    if a.cmd == "admin" and a.action != "list" and not a.users:
+        die("give the username(s)")
     if a.cmd == "project" and a.action == "create" and a.users:
         a.owner = a.owner or a.users[0]
     a.fn(a)

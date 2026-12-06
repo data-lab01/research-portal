@@ -1,0 +1,406 @@
+{
+ "uid": "research-portal",
+ "title": "Research computer usage",
+ "tags": [
+  "research-portal"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": false,
+ "refresh": "5m",
+ "time": {
+  "from": "now-30d",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "CPU hours",
+   "type": "stat",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "CPU cores \u00d7 hours used by all jobs and sessions that started in the selected time range",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT ROUND(SUM((((CASE WHEN j.time_end > 0 THEN j.time_end ELSE UNIX_TIMESTAMP() END) - j.time_start) * CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(j.tres_alloc, ',', 1), '=', -1) AS UNSIGNED) / 3600))) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#5794F2"
+     }
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 2,
+   "title": "Jobs and sessions",
+   "type": "stat",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "",
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT COUNT(*) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#5794F2"
+     }
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 3,
+   "title": "People",
+   "type": "stat",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "Different people who ran something",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT COUNT(DISTINCT j.id_user) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#5794F2"
+     }
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 4,
+   "title": "Average wait",
+   "type": "stat",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "Average minutes between asking and starting",
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT ROUND(AVG(j.time_start - j.time_submit) / 60, 1) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "m",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#5794F2"
+     }
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 5,
+   "title": "CPU hours per day, by account",
+   "type": "timeseries",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 16,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT FROM_UNIXTIME(FLOOR(j.time_start / 86400) * 86400) AS time, j.account AS metric, SUM((((CASE WHEN j.time_end > 0 THEN j.time_end ELSE UNIX_TIMESTAMP() END) - j.time_start) * CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(j.tres_alloc, ',', 1), '=', -1) AS UNSIGNED) / 3600)) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start) GROUP BY 1, 2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 80,
+      "stacking": {
+       "mode": "normal"
+      },
+      "lineWidth": 0,
+      "barAlignment": 0
+     },
+     "unit": "short",
+     "min": 0,
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 6,
+   "title": "CPU hours by app",
+   "type": "piechart",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "",
+   "gridPos": {
+    "x": 16,
+    "y": 4,
+    "w": 8,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT CASE WHEN j.job_name LIKE 'sys/dashboard/sys/rp_jupyter%' THEN 'JupyterLab' WHEN j.job_name LIKE 'sys/dashboard/sys/rp_rstudio%' THEN 'RStudio' WHEN j.job_name LIKE 'sys/dashboard/sys/rp_vscode%' THEN 'VS Code' WHEN j.job_name LIKE 'sys/dashboard/sys/rp_desktop%' THEN 'Desktop' WHEN j.job_name LIKE 'sys/dashboard/%' THEN 'Other app' ELSE 'Batch jobs' END AS metric, ROUND(SUM((((CASE WHEN j.time_end > 0 THEN j.time_end ELSE UNIX_TIMESTAMP() END) - j.time_start) * CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(j.tres_alloc, ',', 1), '=', -1) AS UNSIGNED) / 3600)), 1) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start) GROUP BY 1 ORDER BY 2 DESC"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "pieType": "donut",
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "values": [
+      "value"
+     ]
+    }
+   }
+  },
+  {
+   "id": 7,
+   "title": "Jobs per day, by outcome",
+   "type": "timeseries",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 13,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT FROM_UNIXTIME(FLOOR(j.time_start / 86400) * 86400) AS time, CASE j.state WHEN 3 THEN 'completed' WHEN 4 THEN 'cancelled' WHEN 5 THEN 'failed' WHEN 6 THEN 'time limit' WHEN 7 THEN 'node failure' WHEN 11 THEN 'out of memory' WHEN 1 THEN 'running' ELSE 'other' END AS metric, COUNT(*) AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start) GROUP BY 1, 2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 80,
+      "stacking": {
+       "mode": "normal"
+      },
+      "lineWidth": 0,
+      "barAlignment": 0
+     },
+     "unit": "short",
+     "min": 0,
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 8,
+   "title": "Waiting time per day (minutes), by partition",
+   "type": "timeseries",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "",
+   "gridPos": {
+    "x": 12,
+    "y": 13,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT FROM_UNIXTIME(FLOOR(j.time_start / 86400) * 86400) AS time, j.`partition` AS metric, AVG(j.time_start - j.time_submit) / 60 AS value FROM campus_job_table j WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start) GROUP BY 1, 2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 9,
+   "title": "Top people",
+   "type": "table",
+   "datasource": {
+    "type": "mysql",
+    "uid": "slurmdb"
+   },
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 21,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "mysql",
+      "uid": "slurmdb"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT a.user AS person, j.account, COUNT(*) AS jobs, ROUND(SUM((((CASE WHEN j.time_end > 0 THEN j.time_end ELSE UNIX_TIMESTAMP() END) - j.time_start) * CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(j.tres_alloc, ',', 1), '=', -1) AS UNSIGNED) / 3600)), 1) AS `CPU hours`, ROUND(MAX(CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(j.tres_alloc, ',', 1), '=', -1) AS UNSIGNED))) AS `largest request (cores)` FROM campus_job_table j JOIN campus_assoc_table a ON a.id_assoc = j.id_assoc WHERE j.time_start > 0 AND j.tres_alloc LIKE '1=%' AND $__unixEpochFilter(j.time_start) GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 25"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  }
+ ],
+ "description": "Usage of the Research Computing Portal from Slurm's accounting database"
+}

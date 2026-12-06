@@ -36,6 +36,21 @@ fi
 # /scratch: fast temporary space for everyone (like /tmp: people can only delete their own files)
 mkdir -p /scratch && chmod 1777 /scratch
 
+# ---- /scratch clean-up: files untouched for SCRATCH_MAX_DAYS days (default 14; 0 = never) are deleted daily
+scratch_cleanup() {
+  local days=${SCRATCH_MAX_DAYS:-14}
+  [ "$days" -gt 0 ] 2>/dev/null || { log "scratch clean-up is off (SCRATCH_MAX_DAYS=$days)"; return; }
+  while true; do
+    sleep 600
+    local n
+    n=$(find /scratch -xdev -mindepth 1 -type f -mtime +"$days" -print -delete 2>/dev/null | wc -l)
+    find /scratch -xdev -mindepth 2 -type d -empty -mtime +1 -delete 2>/dev/null || true
+    [ "$n" -gt 0 ] && log "scratch clean-up: deleted $n file(s) older than $days days"
+    sleep 86400
+  done
+}
+scratch_cleanup &
+
 start_munge_and_slurmd() {
   if [ -n "$JOINED" ]; then
     start_munge
