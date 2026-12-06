@@ -645,12 +645,15 @@ Each person can connect their own Google Drive or OneDrive. On the **Desktop**: 
 browse, upload, download and copy between the drive and the research computer. In terminals and jobs:
 `rclone copy gdrive:survey-data ./survey-data`.
 
-The connection is stored in the person's home folder (`~/.config/rclone/rclone.conf`, readable only by them).
+The connection is stored in the person's home folder (`~/.config/rclone/rclone.conf`, readable only by them),
+and only once sign-in has worked: a cancelled attempt leaves nothing behind. If Files shows "Error listing files"
+for someone, their `rclone.conf` has a broken entry: they remove it with `rclone config delete gdrive`.
 Nothing is shared between people, and the ICT team never sees the drive's password.
 
-Out of the box this uses rclone's own registration with Google and Microsoft, which is shared by every rclone user
-in the world and slows down under load. For more than a few users, register the portal yourself and put the IDs
-in `.env`, then `./manage.sh setup`:
+**Google Drive needs your own registration**: Google has retired the registration rclone shared between all its
+users, so until `GDRIVE_CLIENT_ID` is set, "Connect Google Drive" only tells people to ask the ICT team.
+OneDrive works without one, through rclone's shared Microsoft registration, but that is slow under load. Register
+the portal (about 15 minutes each), put the IDs in `.env`, then `./manage.sh setup`:
 
 * **Google:** Google Cloud console > a project > enable the Google Drive API > OAuth consent screen (Internal, for
   your Google Workspace) > Credentials > OAuth client ID, type "Desktop app". `GDRIVE_CLIENT_ID`,

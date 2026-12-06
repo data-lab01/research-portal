@@ -28,7 +28,9 @@ the same major version keeps your `.env`, accounts and files working.
   `./manage.sh requests`); the password goes by e-mail to the ID's university address, or appears on the page.
 * **Cloud drives in Files**: each person can connect their own Google Drive or OneDrive from the Desktop
   (Applications > Internet); it then appears in the Files app and works in jobs (`rclone copy gdrive:...`).
-  Optional university client IDs: `GDRIVE_CLIENT_*`, `ONEDRIVE_CLIENT_*`.
+  Google Drive needs the university's own Google registration (`GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`;
+  rclone's shared one is retired); OneDrive works without (`ONEDRIVE_CLIENT_*` optional). A connection is saved
+  only after sign-in worked.
 * **Job Composer templates**: Python script, R script, job array, container, GPU job and Octave script, each with a
   working example.
 * **Files shortcuts** to each project folder the person belongs to and to `/scratch`.

@@ -55,7 +55,7 @@ desktop; **Delete** the session when you finish.
   folders, edit text files.
 * Group or course folders, if you are a member, are under `/projects`.
 * `/scratch` is fast temporary space for big intermediate files. It is not backed up and may be cleared.
-* **Your Google Drive or OneDrive:** on the Linux desktop, Applications > Internet > **Connect Google Drive** (or
+* **Your Google Drive or OneDrive** (if your ICT team set it up): on the Linux desktop, Applications > Internet > **Connect Google Drive** (or
   OneDrive), sign in in the Firefox window that opens, then in the portal choose Help (?) > **Restart Web Server**.
   Files then shows `gdrive` (or `onedrive`) in the left column, to copy files between your drive and the computer.
 
