@@ -1,0 +1,9 @@
+---
+name: "QGIS"
+category: "Interactive Apps"
+subcategory: "Science"
+role: "batch_connect"
+icon: "fa://globe-africa"
+description: |
+  Maps and geographic information system (GIS). Opens a Linux desktop in your browser with QGIS already started. Shown because the ICT team installed it
+  (./manage.sh software add qgis).

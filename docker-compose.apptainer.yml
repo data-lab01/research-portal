@@ -1,0 +1,13 @@
+# Containers (Apptainer) in jobs and sessions on the main server's compute node.
+# Used when APPTAINER=on in .env (./manage.sh containers on adds this file to COMPOSE_FILE).
+#
+# Apptainer runs containers without root through user namespaces. Docker's default protections block what it
+# needs (creating user namespaces and mounting /proc inside them), so the compute node runs with them relaxed:
+# its processes can make more system calls than Docker normally allows. People still work as themselves, never as
+# root. Read "Containers" in docs/ADMIN-GUIDE.md before switching this on.
+services:
+  node1:
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined

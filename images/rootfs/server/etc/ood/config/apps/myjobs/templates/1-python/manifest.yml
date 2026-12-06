@@ -1,0 +1,5 @@
+---
+name: "Python script"
+notes: "Runs analysis.py with the notebooks' Python (pandas, NumPy, scikit-learn ...). Edit analysis.py and the cores, memory and time, then Submit. The output is in the .out file in this folder."
+script: job.sh
+host: campus

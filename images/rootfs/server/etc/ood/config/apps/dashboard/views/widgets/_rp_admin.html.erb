@@ -32,17 +32,121 @@
   </div>
   <% demo = r.dig("people", "demo") || []
      test_host = r["host"].to_s =~ /\A(localhost|127\.0\.0\.1|::1)\z|\.(test|local|localhost)\z/ %>
-  <% if !demo.empty? && test_host %>
-    <div class="alert alert-light border small mb-3"><strong>Test install</strong> with the sample accounts from the
-      documentation (<%= h.(demo.join(", ")) %>). Fine for trying the portal; on a real server use real accounts.</div>
-  <% elsif !demo.empty? %>
-    <div class="alert alert-warning"><strong>Sample accounts are present</strong> (<%= h.(demo.join(", ")) %>).
-      Their passwords are published in the documentation: remove them with <code>./manage.sh demo remove</code>
-      before real people use this server.</div>
+  <% if !demo.empty? && !test_host %>
+    <div class="alert alert-warning d-flex gap-2 align-items-start mb-3"><strong class="text-nowrap">Sample accounts present.</strong>
+      <span><%= demo.size %> account(s) from the documentation, with published passwords. Remove them before real
+      use: <span class="rp-cmd">./manage.sh demo remove</span></span></div>
   <% end %>
-  <% unless r["mail"] %>
-    <div class="alert alert-light border small mb-3">Job e-mails and quota warnings are off: no mail server is set
-      (<code>SMTP_HOST</code> in <code>.env</code>, see the administrator guide, "Changing settings").</div>
+  <div class="rp-notes mb-3">
+    <% if !demo.empty? && test_host %><span class="rp-note" title="<%= h.(demo.join(", ")) %>"><i class="rp-dot"></i>Test install · <%= demo.size %> sample accounts</span><% end %>
+    <% unless r["mail"] %><span class="rp-note" title="Set SMTP_HOST in .env, then ./manage.sh setup"><i class="rp-dot rp-dot--off"></i>E-mail off: job e-mails, quota warnings and account e-mails are not sent</span><% end %>
+    <% if r["mail"] %><span class="rp-note"><i class="rp-dot rp-dot--on"></i>E-mail on</span><% end %>
+  </div>
+  <%
+    waiting = r.dig("requests", "waiting") || []
+    box = File.join(Dir.home, ".rp-decisions")
+    queued = Dir.glob(File.join(box, "*.{approve,reject}")).map { |f| File.basename(f).split(".") }.to_h
+    results = Dir.glob(File.join(box, "done", "*.json")).map { |f| (JSON.parse(File.read(f)) rescue {}) }
+                 .select { |x| x["ref"] }.sort_by { |x| x["time"].to_s }.reverse
+    waiting = waiting.reject { |q| results.any? { |x| x["ref"] == q["id"] } }
+    mail = r["mail"]
+  %>
+  <% if !waiting.empty? || !results.empty? %>
+  <div class="card mb-3 rp-requests" id="rp-requests" data-box="<%= h.(box) %>">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>Account requests <% unless waiting.empty? %><span class="badge rounded-pill bg-primary ms-1"><%= waiting.size %></span><% end %></span>
+      <span class="text-muted small fw-normal">Check each ID against the student or staff records before approving.
+        <%= mail ? "Approving e-mails the password to the person." : "No e-mail: the password appears here to hand over." %></span>
+    </div>
+    <div class="list-group list-group-flush">
+    <% results.each do |x| %>
+      <div class="list-group-item rp-req rp-req--done" data-ref="<%= h.(x["ref"]) %>">
+        <div class="d-flex flex-wrap gap-3 align-items-center">
+          <div class="flex-grow-1">
+          <% case x["decision"] when "approved" %>
+            <span class="badge bg-success-subtle text-success-emphasis me-1">Approved</span> <strong><%= h.(x["name"]) %></strong>
+            <span class="text-muted small">· sign-in <%= h.(x["email"]) %></span>
+            <% if x["mailed"] %><div class="small text-muted mt-1">Password e-mailed to <%= h.(x["email"]) %>.</div>
+            <% elsif !x["password"].to_s.empty? %><div class="small mt-1">Password: <span class="rp-secret"><%= h.(x["password"]) %></span>
+              <span class="text-muted">hand it over privately; it is shown here until you dismiss it.</span></div><% end %>
+          <% when "rejected" %>
+            <span class="badge bg-secondary-subtle text-secondary-emphasis me-1">Rejected</span> <strong><%= h.(x["name"]) %></strong>
+            <span class="text-muted small">· <%= x["mailed"] ? "the person was told by e-mail" : "no e-mail sent" %></span>
+          <% when "existed" %>
+            <span class="badge bg-info-subtle text-info-emphasis me-1">Closed</span> <strong><%= h.(x["name"]) %></strong> <span class="text-muted small">already had an account</span>
+          <% else %>
+            <span class="badge bg-light text-dark border me-1">Closed</span> <span class="text-muted small">Request <%= h.(x["ref"]) %> was already decided by another administrator</span>
+          <% end %>
+          </div>
+          <span class="small text-muted text-nowrap"><%= h.(x["time"]) %></span>
+          <button type="button" class="btn btn-sm btn-link text-muted rp-dismiss">Dismiss</button>
+        </div>
+      </div>
+    <% end %>
+    <% waiting.each do |q| busy = queued[q["id"]] %>
+      <div class="list-group-item rp-req" data-ref="<%= h.(q["id"]) %>">
+        <div class="d-flex flex-wrap gap-3 align-items-start">
+          <div class="rp-req__who flex-grow-1">
+            <div><strong><%= h.(q["name"]) %></strong>
+              <span class="badge bg-light text-dark border ms-1"><%= q["role"] == "staff" ? "Staff" : "Student" %></span></div>
+            <div class="small text-muted"><%= h.(q["ident"]) %> · <%= h.(q["dept"]) %></div>
+            <% unless q["reason"].to_s.empty? %><div class="small mt-1 rp-req__reason">“<%= h.(q["reason"].to_s[0, 300]) %>”</div><% end %>
+          </div>
+          <div class="small text-muted text-nowrap pt-1">Sent <%= h.(q["time"]) %></div>
+          <div class="rp-req__actions d-flex gap-2">
+            <% if busy %>
+              <span class="small text-muted pt-1"><span class="spinner-border spinner-border-sm me-1"></span><%= busy == "approve" ? "Approving…" : "Rejecting…" %></span>
+            <% else %>
+              <button type="button" class="btn btn-sm btn-success rp-approve">Approve</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary rp-reject">Reject</button>
+            <% end %>
+          </div>
+        </div>
+        <div class="rp-req__rejectform d-none mt-2">
+          <div class="input-group input-group-sm">
+            <input type="text" class="form-control" maxlength="300" placeholder="Reason for the person (optional)<%= mail ? ", sent by e-mail" : "" %>">
+            <button type="button" class="btn btn-danger rp-reject-confirm">Reject request</button>
+            <button type="button" class="btn btn-outline-secondary rp-reject-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    <% end %>
+    </div>
+  </div>
+  <script nonce="<%= content_security_policy_nonce rescue "" %>">
+  (function () {
+    var card = document.getElementById('rp-requests'); if (!card) return;
+    var box = card.dataset.box, token = (document.querySelector('meta[name=csrf-token]') || {}).content;
+    var api = '/pun/sys/dashboard/files/api/v1/fs';
+    function put(path, body, query) {
+      return fetch(api + path.split('/').map(encodeURIComponent).join('/') + (query || ''),
+                   {method: 'PUT', headers: {'X-CSRF-Token': token}, body: body || '', credentials: 'same-origin'});
+    }
+    function decide(row, action, reason) {
+      var actions = row.querySelector('.rp-req__actions'), form = row.querySelector('.rp-req__rejectform');
+      form.classList.add('d-none');
+      actions.innerHTML = '<span class="small text-muted pt-1"><span class="spinner-border spinner-border-sm me-1"></span>' +
+        (action === 'approve' ? 'Approving…' : 'Rejecting…') + '</span>';
+      put(box, '', '?dir=true').catch(function () {}).then(function () {
+        return put(box + '/' + row.dataset.ref + '.' + action, reason || '');
+      }).then(function (res) {
+        if (!res.ok) throw new Error(res.status);
+        setTimeout(function () { location.reload(); }, 35000);     // the server acts within 30 seconds
+      }).catch(function () {
+        actions.innerHTML = '<span class="small text-danger pt-1">Could not save the decision; use ./manage.sh requests on the server.</span>';
+      });
+    }
+    card.addEventListener('click', function (e) {
+      var row = e.target.closest('.rp-req'); if (!row) return;
+      if (e.target.classList.contains('rp-approve')) decide(row, 'approve');
+      if (e.target.classList.contains('rp-reject')) { row.querySelector('.rp-req__rejectform').classList.remove('d-none'); row.querySelector('input').focus(); }
+      if (e.target.classList.contains('rp-reject-cancel')) row.querySelector('.rp-req__rejectform').classList.add('d-none');
+      if (e.target.classList.contains('rp-reject-confirm')) decide(row, 'reject', row.querySelector('input').value);
+      if (e.target.classList.contains('rp-dismiss')) { put(box + '/done/' + row.dataset.ref + '.json', '{}'); row.remove(); }
+    });
+    <% unless queued.empty? %>setTimeout(function () { location.reload(); }, 20000);<% end %>
+  })();
+  </script>
   <% end %>
 
   <div class="row g-3 mb-3">
@@ -56,60 +160,73 @@
     <% end %>
   </div>
 
-  <div class="card mb-3"><div class="card-header"><strong>CPU hours per day</strong> <span class="text-muted small">(last 30 days, by start date)</span></div>
+  <div class="card mb-3"><div class="card-header">CPU hours per day <span class="text-muted small fw-normal">(last 30 days, by start date)</span></div>
     <div class="card-body"><div class="rp-chart" role="img" aria-label="CPU hours per day">
       <% daily.each do |d, v| %><div class="rp-chart__col" title="<%= d %>: <%= v %> CPU hours"><span style="height:<%= (100 * v.to_f / dmax).round %>%"></span><em><%= d[8, 2] %></em></div><% end %>
     </div></div></div>
 
   <div class="row g-3">
     <div class="col-lg-6">
-      <div class="card mb-3"><div class="card-header"><strong>Compute servers</strong></div>
+      <div class="card mb-3"><div class="card-header">Compute servers</div>
         <table class="table table-sm mb-0 align-middle"><thead><tr><th>Server</th><th>State</th><th>CPU cores</th><th>Memory</th><th>Load</th></tr></thead><tbody>
         <% nodes.each do |n, d| %>
-          <tr><td><code><%= h.(n) %></code></td>
+          <tr><td class="fw-semibold"><%= h.(n) %></td>
             <td><span class="badge <%= d["state"].to_s =~ /down|drain|fail/ ? "bg-danger" : (d["state"].to_s =~ /alloc|mix/ ? "bg-primary" : "bg-success") %>"><%= h.(d["state"]) %></span><% unless d["reason"].to_s.empty? %><div class="small text-muted"><%= h.(d["reason"]) %></div><% end %></td>
             <td style="min-width:130px"><%= d["cpus_used"] %> / <%= d["cpus"] %><%= bar.(d["cpus"].to_i > 0 ? 100.0 * d["cpus_used"].to_i / d["cpus"].to_i : 0) %></td>
             <td><%= gbs.(d["memory_mb"]) %><% if d["free_mb"] %><div class="small text-muted"><%= gbs.(d["free_mb"]) %> free</div><% end %></td>
             <td><%= h.(d["load"]) %></td></tr>
         <% end %></tbody></table></div>
-      <div class="card mb-3"><div class="card-header"><strong>Use by account</strong> <span class="text-muted small">(30 days)</span></div>
+      <div class="card mb-3"><div class="card-header">Use by account <span class="text-muted small fw-normal">(30 days)</span></div>
         <table class="table table-sm mb-0"><thead><tr><th>Account</th><th class="text-end">Jobs</th><th class="text-end">CPU hours</th></tr></thead><tbody>
         <% (u30["accounts"] || {}).sort_by { |_, a| -a["cpu_hours"].to_f }.each do |a, d| %>
           <tr><td><%= h.(a) %><% if (p = (r["projects"] || {})[a]) && !p["title"].to_s.empty? %> <span class="text-muted small"><%= h.(p["title"]) %></span><% end %></td><td class="text-end"><%= d["jobs"] %></td><td class="text-end"><%= d["cpu_hours"] %></td></tr>
         <% end %></tbody></table></div>
       <% unless (q["reasons"] || {}).empty? %>
-      <div class="card mb-3"><div class="card-header"><strong>Why jobs are waiting</strong></div>
+      <div class="card mb-3"><div class="card-header">Why jobs are waiting</div>
         <ul class="list-group list-group-flush small">
         <% q["reasons"].sort_by { |_, c| -c }.each do |reason, c| %>
-          <li class="list-group-item d-flex justify-content-between"><span><code><%= h.(reason) %></code> <span class="text-muted"><%= {"Resources" => "the servers are full", "Priority" => "others go first (fair share)", "QOSMaxCpuPerUserLimit" => "person at their CPU limit", "QOSMaxMemoryPerUser" => "person at their memory limit", "QOSMaxJobsPerUserLimit" => "person at their job limit", "ReqNodeNotAvail" => "server unavailable"}[reason] %></span></span><strong><%= c %></strong></li>
+          <li class="list-group-item d-flex justify-content-between"><span><span class="rp-mono"><%= h.(reason) %></span> <span class="text-muted"><%= {"Resources" => "the servers are full", "Priority" => "others go first (fair share)", "QOSMaxCpuPerUserLimit" => "person at their CPU limit", "QOSMaxMemoryPerUser" => "person at their memory limit", "QOSMaxJobsPerUserLimit" => "person at their job limit", "ReqNodeNotAvail" => "server unavailable"}[reason] %></span></span><strong><%= c %></strong></li>
         <% end %></ul></div>
       <% end %>
     </div>
     <div class="col-lg-6">
-      <div class="card mb-3"><div class="card-header"><strong>Top people</strong> <span class="text-muted small">(30 days; efficiency = CPU time used ÷ reserved, finished batch jobs)</span></div>
+      <div class="card mb-3"><div class="card-header">Top people <span class="text-muted small fw-normal">(30 days; efficiency = CPU time used ÷ reserved, finished batch jobs)</span></div>
         <table class="table table-sm mb-0 align-middle"><thead><tr><th>Person</th><th>Account</th><th class="text-end">Jobs</th><th class="text-end">CPU h</th><th class="text-end">Efficiency</th></tr></thead><tbody>
         <% (u30["users"] || {}).sort_by { |_, d| -d["cpu_hours"].to_f }.first(15).each do |n, d| e = d["efficiency"] %>
-          <tr><td><code><%= h.(n) %></code></td><td class="small"><%= h.(d["account"]) %></td><td class="text-end"><%= d["jobs"] %></td><td class="text-end"><%= d["cpu_hours"] %></td>
+          <tr><td class="rp-mono"><%= h.(n) %></td><td class="small"><%= h.(d["account"]) %></td><td class="text-end"><%= d["jobs"] %></td><td class="text-end"><%= d["cpu_hours"] %></td>
             <td class="text-end"><% if e.nil? %><span class="text-muted">–</span><% else %><span class="badge <%= e >= 70 ? "bg-success" : (e >= 40 ? "bg-warning text-dark" : "bg-danger") %>"><%= e %>%</span><% end %></td></tr>
         <% end %></tbody></table></div>
-      <div class="card mb-3"><div class="card-header"><strong>Storage</strong> <span class="text-muted small">(<%= st["time"] ? "measured #{h.(st["time"].to_s.sub("T", " "))}" : "not measured yet" %>; jobs refused above <%= st["block_percent"] || 110 %>% of quota)</span></div>
-        <table class="table table-sm mb-0 align-middle"><thead><tr><th>Folder</th><th>Used</th><th style="width:40%">of quota</th></tr></thead><tbody>
-        <% ((st["homes"] || {}).map { |n, e| ["/home/#{n}", e] } + (st["projects"] || {}).map { |n, e| ["/projects/#{n}", e] }).sort_by { |_, e| -e["used_mb"].to_i }.first(15).each do |n, e|
+      <div class="card mb-3"><div class="card-header">Storage <span class="text-muted small fw-normal">· <%= st["time"] ? "measured #{h.(st["time"].to_s[0, 16].sub("T", " "))}" : "not measured yet" %> · new jobs refused above <%= st["block_percent"] || 110 %>%</span></div>
+        <table class="table table-sm mb-0 align-middle"><thead><tr><th>Folder</th><th>Used</th><th style="width:40%">Of quota</th></tr></thead><tbody>
+        <% ((st["homes"] || {}).map { |n, e| [n, "home", e] } + (st["projects"] || {}).map { |n, e| [n, "project", e] }).sort_by { |_, _, e| -e["used_mb"].to_i }.first(15).each do |n, kind, e|
              pct = e["quota_mb"].to_i > 0 ? 100.0 * e["used_mb"].to_i / e["quota_mb"].to_i : nil %>
-          <tr><td><code class="small"><%= h.(n) %></code></td><td><%= gbs.(e["used_mb"]) %></td>
+          <tr><td><span class="rp-mono"><%= h.(n) %></span> <span class="small text-muted"><%= kind %></span></td><td class="text-nowrap"><%= gbs.(e["used_mb"]) %></td>
             <td><% if pct %><%= bar.(pct, pct >= 100 ? "rp-bar--bad" : (pct >= 80 ? "rp-bar--warn" : "")) %><span class="small text-muted"><%= pct.round %>% of <%= gbs.(e["quota_mb"]) %></span><% else %><span class="small text-muted">no quota</span><% end %></td></tr>
         <% end %></tbody></table></div>
-      <div class="card mb-3"><div class="card-header"><strong>Current settings</strong> <span class="text-muted small">(change them in <code>.env</code>, then <code>./manage.sh setup</code>)</span></div>
-        <div class="card-body small">
-          <% s = r["settings"] || {} %>
-          Students: <%= h.(s["STUDENT_MAX_CPUS"]) %> CPUs, <%= h.(s["STUDENT_MAX_MEMORY_GB"]) %> GB at a time ·
-          staff: <%= h.(s["STAFF_MAX_CPUS"]) %> CPUs, <%= h.(s["STAFF_MAX_MEMORY_GB"]) %> GB ·
-          sessions up to <%= h.(s["INTERACTIVE_MAX_HOURS"]) %> h, batch jobs up to <%= h.(s["BATCH_MAX_DAYS"]) %> days ·
-          home quota <%= h.(s["HOME_QUOTA_GB_STUDENT"].to_s.empty? ? 20 : s["HOME_QUOTA_GB_STUDENT"]) %> GB (students),
-          <%= h.(s["HOME_QUOTA_GB_STAFF"].to_s.empty? ? 100 : s["HOME_QUOTA_GB_STAFF"]) %> GB (staff) ·
-          /scratch kept <%= h.(s["SCRATCH_MAX_DAYS"].to_s.empty? ? 14 : s["SCRATCH_MAX_DAYS"]) %> days ·
-          job e-mails: <%= h.(s["JOB_EMAILS"].to_s.empty? ? "batch" : s["JOB_EMAILS"]) %> ·
-          administrators: <%= h.((r.dig("people", "admins") || []).join(", ")) %>
+      <% sv = r["settings"] || {}; f = r["features"] || {}
+         dflt = ->(k, d) { sv[k].to_s.empty? ? d : sv[k] }
+         rows = [["Limits", [["Students", "#{dflt.("STUDENT_MAX_CPUS", 4)} CPUs, #{dflt.("STUDENT_MAX_MEMORY_GB", 16)} GB at a time"],
+                             ["Staff", "#{dflt.("STAFF_MAX_CPUS", 16)} CPUs, #{dflt.("STAFF_MAX_MEMORY_GB", 64)} GB at a time"],
+                             ["Sessions", "up to #{dflt.("INTERACTIVE_MAX_HOURS", 8)} hours"],
+                             ["Batch jobs", "up to #{dflt.("BATCH_MAX_DAYS", 3)} days"]]],
+                 ["Storage", [["Home quota", "#{dflt.("HOME_QUOTA_GB_STUDENT", 20)} GB students · #{dflt.("HOME_QUOTA_GB_STAFF", 100)} GB staff"],
+                              ["Project quota", "#{dflt.("PROJECT_QUOTA_GB", 500)} GB"],
+                              ["/scratch", "files kept #{dflt.("SCRATCH_MAX_DAYS", 14)} days"]]],
+                 ["Features", [["AI assistant", f["campus_ai"].to_s.empty? ? "off" : "on · #{f["campus_ai_model"]}"],
+                               ["Containers", f["apptainer"] ? "on (Apptainer)" : "off"],
+                               ["Software", (f["software"] || []).empty? ? "built-in Python and R" : "#{(f["software"] || []).size} package(s) in /software"],
+                               ["Account requests", r.dig("requests", "open") ? "open" : "off"],
+                               ["Job e-mails", !r["mail"] ? "off (no mail server)" : (dflt.("JOB_EMAILS", "batch") == "off" ? "only when asked" : "batch jobs")],
+                               ["Administrators", (r.dig("people", "admins") || []).join(", ")]]]] %>
+      <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span>Current settings</span>
+        <span class="text-muted small fw-normal" title="Edit .env in the install folder, then run ./manage.sh setup">How to change</span></div>
+        <div class="card-body pt-2">
+        <% rows.each do |group, items| %>
+          <div class="rp-set__group"><%= group %></div>
+          <dl class="rp-set">
+          <% items.each do |k, v| %><dt><%= h.(k) %></dt><dd><%= h.(v) %></dd><% end %>
+          </dl>
+        <% end %>
         </div></div>
     </div>
   </div>

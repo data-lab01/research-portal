@@ -54,6 +54,8 @@ SlurmdPidFile=/run/slurmd.pid
 SlurmdParameters=config_overrides
 SlurmctldParameters=enable_configless
 MailProg=/usr/local/sbin/rp-mail
+# on the compute servers: software modules and Campus AI settings for every job and session
+TaskProlog=/usr/local/sbin/rp-task-prolog
 JobSubmitPlugins=lua
 ProctrackType=proctrack/linuxproc
 ReturnToService=2
@@ -196,12 +198,27 @@ rp setup --quiet || log "setup reported a problem (see above); run ./manage.sh s
 touch /run/rp-ready
 log "ready"
 
+# ---- "Request an account" page (SELF_REGISTRATION=on): as the unprivileged user rpreg, with only the settings it
+# needs (no passwords); it can write nothing but request files
+mkdir -p /accounts/requests && chown rpreg:rpreg /accounts/requests && chmod 700 /accounts/requests
+(
+  while true; do
+    env -i PATH=/usr/bin:/bin LANG=C.UTF-8 SELF_REGISTRATION="${SELF_REGISTRATION:-off}" \
+      SELF_REGISTRATION_ROLES="${SELF_REGISTRATION_ROLES:-student,staff}" ACCOUNT_EMAIL_DOMAIN="${ACCOUNT_EMAIL_DOMAIN:-}" \
+      PORTAL_HOST="${PORTAL_HOST:-}" SUPPORT_CONTACT="${SUPPORT_CONTACT:-}" SMTP_HOST="${SMTP_HOST:+yes}" \
+      setpriv --reuid=rpreg --regid=rpreg --clear-groups python3 /usr/local/sbin/rp-register 2>&1 | grep -v '" 200 -$' || true
+    sleep 5
+  done
+) &
+
 # ---- reports for the Administration page (every 10 minutes) and storage measurement against quotas (hourly)
 (
   n=0
   while sleep 30; do
     if [ $((n % 20)) -eq 0 ]; then rp report --quiet >/dev/null 2>&1 || log "report failed: rp report"; fi
     if [ $((n % 120)) -eq 0 ]; then nice -n 15 ionice -c3 rp measure --quiet 2>&1 | sed 's/^/measure: /' || true; fi
+    rp requests notify >/dev/null 2>&1 || true     # e-mail administrators about new account requests
+    rp requests apply 2>&1 | sed 's/^/requests: /' || true   # Approve/Reject buttons on the Administration page
     n=$((n + 1))
   done
 ) &

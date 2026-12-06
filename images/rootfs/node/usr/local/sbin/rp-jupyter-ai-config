@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Research Computing Portal: Jupyter AI settings for JupyterLab, from CAMPUS_AI_URL / CAMPUS_AI_MODEL in .env.
+
+Connected: the Jupyternaut chat and the %%ai notebook command use the university's Campus AI server (any
+OpenAI-compatible address: Campus AI/Open WebUI ".../api", vLLM or Ollama ".../v1"); the key reaches sessions as
+OPENAI_API_KEY through /accounts/session-env (written by rp setup on the controller; rp-sync-accounts runs
+this script again when it changes, so new sessions use new settings without a restart). Not connected: Jupyter AI is switched off, so nobody's code or data
+is sent to an outside AI service from the portal by default.
+"""
+import json, os
+
+ETC = "/opt/jupyter/etc"
+SERVER_EXTENSIONS = ["jupyter_ai_acp_client", "jupyter_ai_chat_commands", "jupyter_ai_jupyternaut", "jupyter_ai_litellm",
+                     "jupyter_ai_persona_manager", "jupyter_ai_router", "jupyter_ai_tools", "jupyter_live_content",
+                     "jupyter_server_mcp", "jupyterlab_chat", "jupyterlab_commands_toolkit"]
+LAB_EXTENSIONS = ["@jupyter-ai/router", "@jupyter-ai/acp-client", "@jupyter-ai/persona-manager", "@jupyter-ai/jupyternaut",
+                  "@jupyter-ai/chat-commands", "@jupyter-ai-contrib/live-content", "jupyterlab-chat-extension",
+                  "jupyterlab-ai-commands", "jupyterlab-commands-toolkit", "jupyterlab-cell-input-footer-extension",
+                  "jupyterlab-diff"]
+
+
+def lab_page_config(disable):
+    """Merge into JupyterLab's page_config.json (which also switches off the news announcements)."""
+    try:
+        with open(lab_cfg) as f:
+            data = json.load(f)
+    except (FileNotFoundError, ValueError):
+        data = {}
+    d = data.setdefault("disabledExtensions", {})
+    for e in LAB_EXTENSIONS:
+        if disable:
+            d[e] = True
+        else:
+            d.pop(e, None)
+    return data
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=1)
+    os.chmod(path, 0o644)
+
+
+conf = {}
+try:
+    with open("/accounts/session-env") as f:
+        for line in f:
+            k, sep, v = line.strip().partition("=")
+            if sep and not k.startswith("#"):
+                conf[k] = v
+except FileNotFoundError:
+    pass
+url = conf.get("OPENAI_BASE_URL", "").rstrip("/")
+model = conf.get("CAMPUS_AI_MODEL", "")
+server_cfg = os.path.join(ETC, "jupyter", "jupyter_server_config.d", "rp-campus-ai.json")
+lab_cfg = os.path.join(ETC, "jupyter", "labconfig", "page_config.json")
+ipy_cfg = os.path.join(ETC, "ipython", "ipython_config.json")
+
+if url:
+    litellm_id = f"openai/{model}" if model else None
+    server = {"JupyternautExtension": {}}
+    ipy = {"InteractiveShellApp": {"extensions": ["jupyter_ai_magic_commands"]}, "AiMagics": {}}
+    if litellm_id:
+        server["JupyternautExtension"] = {"initial_language_model": litellm_id,
+                                          "model_parameters": {litellm_id: {"api_base": url}}}
+        ipy["AiMagics"] = {"initial_language_model": litellm_id,
+                           "initial_aliases": {"campus": {"target": litellm_id, "api_base": url, "api_key_name": None}}}
+    write(server_cfg, server)
+    write(ipy_cfg, ipy)
+    write(lab_cfg, lab_page_config(False))
+else:
+    write(server_cfg, {"ServerApp": {"jpserver_extensions": {e: False for e in SERVER_EXTENSIONS}}})
+    write(ipy_cfg, {})
+    write(lab_cfg, lab_page_config(True))

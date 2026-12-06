@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Research Computing Portal 1.2 -- everyday administration
+#  Research Computing Portal 1.3 -- everyday administration
 #  Packaged by Robert Bakyayita · MIT License
 #  Run from the install folder (default /opt/research-portal):  sudo ./manage.sh <command>
 # =====================================================================
@@ -39,6 +39,20 @@ Research Computing Portal -- manage.sh
   quota measure                          Measure now (e.g. after someone deleted files)
   report                                 Refresh the Administration page now
   monitoring on|off                      Usage dashboards (Grafana) at https://<host>/grafana/
+  requests [list]                        Account requests from the /register page (SELF_REGISTRATION=on)
+  requests approve|reject <ref>... [--reason "..."]
+                                         Make the accounts (password by e-mail, or a slip in out/) or say no
+  software [list]                        Software modules people can load ("module avail")
+  software catalogue                     Programs that can be added on demand: QGIS, Octave, ParaView, gnuplot
+  software add <name> [version]          Install one into /software: a module, a Desktop menu entry and its own tile
+  software remove <name>                 Remove it again
+  software link matlab|stata|spss <program> [version]
+                                         Give licensed software installed under /software its own tile
+  software shell                         A root shell on the compute node in /software, to install software
+  software spack <spack arguments>       Build and install software with Spack into /software, with modules
+                                         (e.g. software spack install gromacs; software spack find)
+  containers on|off                      Apptainer containers in jobs and sessions (read the guide first;
+                                         restarts the compute node)
   demo [remove]                          Sample accounts with the passwords printed in the docs (test installs only)
   limits                                 Limits per person, partitions and current fair shares
   usage [days]                           CPU hours per account and person (default 30 days)
@@ -108,6 +122,19 @@ cmd_status() {
   fi
   over=$($DC exec -T controller cat /run/rp-over-quota 2>/dev/null | tr '\n' ' ' || true)
   [ -z "$over" ] && ok "Storage: nobody is blocked by a quota" || bad "Over quota, new jobs refused: $over(./manage.sh quota)"
+  if running node1; then
+    if $DC exec -T node1 test -e /run/rp-apptainer-off; then
+      if [ "$(envval APPTAINER)" = on ]; then bad "Containers: $($DC exec -T node1 cat /run/rp-apptainer-off)"
+      else ok "Containers (Apptainer): off  (./manage.sh containers on)"; fi
+    else ok "Containers (Apptainer): available"; fi
+    ok "Software modules: $($DC exec -T node1 sh -c 'ls /software/modulefiles 2>/dev/null | wc -l' | tr -d ' ') in /software, plus the built-in Python and R"
+  fi
+  if [ -n "$(envval CAMPUS_AI_URL)" ]; then ok "Jupyter AI: $(envval CAMPUS_AI_URL) (model $(envval CAMPUS_AI_MODEL))"
+  else ok "Jupyter AI: off (CAMPUS_AI_URL in .env)"; fi
+  if [ "$(envval SELF_REGISTRATION)" = on ] && running controller; then
+    local w; w=$($DC exec -T controller sh -c 'ls /accounts/requests/*.json 2>/dev/null | wc -l' | tr -d ' ')
+    [ "${w:-0}" = 0 ] && ok "Account requests: open, none waiting" || bad "Account requests: $w waiting (./manage.sh requests)"
+  fi
   local last; last=$(ls -1d backups/20* 2>/dev/null | sort | tail -1 || true)
   [ -n "$last" ] && ok "Last backup: ${last#backups/}" || bad "No backup yet (sudo ./manage.sh backup)"
 }
@@ -143,7 +170,7 @@ node_kit() {
   local n=$1 d="nodes/$1" ctl
   ctl=$(envval CONTROLLER_ADDRESS); [ -n "$ctl" ] || ctl=$(envval PORTAL_HOST)
   mkdir -p "$d"; chmod 700 "$d"
-  cp docker-compose.node.yml docker-compose.node-gpu.yml "$d/"
+  cp docker-compose.node.yml docker-compose.node-gpu.yml docker-compose.node-apptainer.yml "$d/"
   $DC exec -T controller cat /etc/munge/munge.key > "$d/munge.key"; chmod 600 "$d/munge.key"
   {
     echo "# Research Computing Portal: settings for compute server $n"
@@ -154,14 +181,19 @@ node_kit() {
     echo "HOME_PATH=$(envval HOME_PATH)"
     echo "PROJECTS_PATH=$(envval PROJECTS_PATH)"
     echo "ACCOUNTS_PATH=$(envval ACCOUNTS_PATH)"
+    echo "SOFTWARE_PATH=$(envval SOFTWARE_PATH)"
+    echo "APPTAINER=$(envval APPTAINER)"
     echo "SCRATCH_DIR="
     echo "SCRATCH_MAX_DAYS=$(envval SCRATCH_MAX_DAYS)"
     echo "PORTAL_VERSION=$(envval PORTAL_VERSION)"
   } > "$d/node.env"
   ok "Set-up folder for $n: $(pwd)/$d"
   echo "    It holds the scheduler's key: copy it securely (e.g. scp -r), then delete it here. On $n:"
-  echo "    cd $n && sudo docker compose -f docker-compose.node.yml --env-file node.env up -d"
+  local extra=""; [ "$(envval APPTAINER)" = on ] && extra=" -f docker-compose.node-apptainer.yml"
+  echo "    cd $n && sudo docker compose -f docker-compose.node.yml$extra --env-file node.env up -d"
+  echo "    (with NVIDIA GPUs add: -f docker-compose.node-gpu.yml)"
   [ -n "$(envval HOME_PATH)" ] || bad "HOME_PATH is empty: extra servers need shared storage (docs/ADMIN-GUIDE.md)"
+  [ -n "$(envval SOFTWARE_PATH)" ] || bad "SOFTWARE_PATH is empty: software installed in /software will exist only on node1"
   case "$(envval SLURM_BIND)" in ""|127.0.0.1) bad "SLURM_BIND is 127.0.0.1: compute servers cannot reach the scheduler yet" ;; esac
   return 0
 }
@@ -169,6 +201,57 @@ node_kit() {
 restart_scheduler() {
   $DC restart controller >/dev/null && ok "Scheduler restarted with the new list of compute servers"
   for s in portal node1; do running "$s" && $DC exec -T "$s" /usr/local/sbin/rp-sync-accounts || true; done
+}
+
+SPACK_VERSION=v1.2.2
+# Spack in /software/spack: builds software from source into /software, with a module for each package
+spack_ready() {
+  $DC exec -T node1 bash -c "set -e
+    if [ ! -x /software/spack/bin/spack ]; then
+      echo 'Getting Spack $SPACK_VERSION into /software/spack (once) ...'
+      git clone -q -c feature.manyFiles=true --depth 1 -b $SPACK_VERSION https://github.com/spack/spack.git /software/spack
+    fi
+    mkdir -p /software/spack/etc/spack /software/modulefiles
+    cat > /software/spack/etc/spack/config.yaml <<'Y'
+config:
+  install_tree:
+    root: /software/spack/opt
+  build_stage: [/scratch/.spack-stage]
+  source_cache: /software/spack/cache
+Y
+    cat > /software/spack/etc/spack/modules.yaml <<'Y'
+modules:
+  default:
+    roots:
+      tcl: /software/modulefiles
+    arch_folder: false
+    enable: [tcl]
+    tcl:
+      hash_length: 0
+      hide_implicits: true
+      projections:
+        all: '{name}/{version}'
+Y"
+}
+
+cmd_software() {
+  case "${1:-list}" in
+    list) $DC exec -T -u nobody node1 bash -lc 'module --terse avail 2>&1 | grep -v "^/.*:$" | sed "s/^/  /"; echo; echo "  Load with: module load <name>/<version>   (people see the same list)"' ;;
+    shell) echo "Root shell on the compute node, in /software. Install software under /software/<name>/<version> and"
+      echo "write a module file in /software/modulefiles/<name>/<version>.lua (docs/ADMIN-GUIDE.md, \"Software\"). exit to leave."
+      $DC exec -w /software node1 bash ;;
+    spack) shift; spack_ready
+      $DC exec -T node1 bash -c 'cd /software && /software/spack/bin/spack "$@"' spack "$@"
+      case "${1:-}" in install|uninstall|rm|remove)
+        $DC exec -T node1 /software/spack/bin/spack module tcl refresh -y >/dev/null && ok "Modules updated (./manage.sh software)"
+        $DC exec -T node1 sh -c '/usr/share/lmod/lmod/libexec/spider -o spider-json /software/modulefiles:/opt/rp/modulefiles > /software/.rp-modules/campus.json' 2>/dev/null || true ;;
+      esac ;;
+    catalogue) $DC exec -T node1 rp-app catalogue
+      echo; echo "  Add one with: ./manage.sh software add <name>   (installed once into /software, every compute server sees it)" ;;
+    add|remove|link) [ -n "${2:-}" ] || { echo "Usage: ./manage.sh software $1 <name> [version]   (names: ./manage.sh software catalogue)"; exit 1; }
+      $DC exec -T node1 rp-app "$@" ;;
+    *) echo "Usage: ./manage.sh software [list] | catalogue | add <name> [version] | link <name> <program> [version] | remove <name> | shell | spack <arguments>"; exit 1 ;;
+  esac
 }
 
 cmd_backup() {
@@ -235,6 +318,27 @@ case "${1:-}" in
       off) setenv GRAFANA off; setenv COMPOSE_PROFILES ""; $DC stop grafana >/dev/null 2>&1 || true
         $DC rm -f grafana >/dev/null 2>&1 || true; $DC up -d controller >/dev/null; ok "Usage dashboards switched off" ;;
       *) echo "Usage: ./manage.sh monitoring on|off"; exit 1 ;;
+    esac ;;
+  requests) need_up; shift
+    $DC exec -T -e RP_ADMIN="${SUDO_USER:-${USER:-administrator}}" controller rp requests "${@:-list}"
+    case "${1:-}" in approve) cmd_sync ;; esac ;;
+  software) need_up; shift; cmd_software "$@" ;;
+  containers) case "${2:-}" in
+      on|off)
+        CMD="containers $2"; confirm_running_jobs
+        setenv APPTAINER "$2"
+        files=$(envval COMPOSE_FILE); [ -n "$files" ] || files=docker-compose.yml
+        files=$(printf '%s' "$files" | tr ':' '\n' | grep -vx 'docker-compose.apptainer.yml' | paste -sd: -)
+        [ "$2" = on ] && files="$files:docker-compose.apptainer.yml"
+        setenv COMPOSE_FILE "$files"; export COMPOSE_FILE="$files"
+        $DC up -d node1 2>&1 | grep -E "Recreate|Started" | sed 's/^/  /' || true
+        $DC up -d controller >/dev/null 2>&1 || true     # so the Administration page shows the new setting
+        for _ in $(seq 1 30); do $DC exec -T node1 test -e /run/munge/munge.socket.2 2>/dev/null && break; sleep 2; done
+        sleep 2
+        if [ "$2" = off ]; then ok "Containers switched off"
+        elif $DC exec -T node1 test -e /run/rp-apptainer-off; then bad "Containers: $($DC exec -T node1 cat /run/rp-apptainer-off)"; exit 1
+        else ok "Containers switched on: apptainer works in sessions and jobs (try: apptainer exec docker://alpine cat /etc/os-release)"; fi ;;
+      *) echo "Usage: ./manage.sh containers on|off   (read \"Containers\" in docs/ADMIN-GUIDE.md first)"; exit 1 ;;
     esac ;;
   limits) need_up; rp limits ;;
   usage) need_up; rp usage --days "${2:-30}" ;;

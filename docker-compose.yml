@@ -3,7 +3,7 @@
 name: research-portal
 
 x-server: &server
-  image: ${PORTAL_IMAGE:-wamarobert/research-portal}:${PORTAL_VERSION:-1.2.0}
+  image: ${PORTAL_IMAGE:-wamarobert/research-portal}:${PORTAL_VERSION:-1.3.0}
   restart: unless-stopped
   env_file: .env
 
@@ -38,6 +38,7 @@ services:
       - ${HOME_PATH:-home}:/home
       - ${PROJECTS_PATH:-projects}:/projects
       - dex-config:/dex
+      - ${SOFTWARE_PATH:-software}:/software:ro
       - ./out:/out
       - ./branding:/campus-branding:ro
     ports:
@@ -49,7 +50,7 @@ services:
       retries: 60
 
   node1:   # compute node: runs the jobs, notebooks and sessions
-    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.2.0}
+    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.3.0}
     restart: unless-stopped
     command: ["node"]
     hostname: node1
@@ -64,6 +65,7 @@ services:
       - ${HOME_PATH:-home}:/home
       - ${PROJECTS_PATH:-projects}:/projects
       - ${SCRATCH_DIR:-scratch}:/scratch
+      - ${SOFTWARE_PATH:-software}:/software
     ulimits:
       memlock: -1
       stack: -1
@@ -81,6 +83,8 @@ services:
       - ${ACCOUNTS_PATH:-accounts}:/accounts:ro
       - ${HOME_PATH:-home}:/home
       - ${PROJECTS_PATH:-projects}:/projects
+      - ${SCRATCH_DIR:-scratch}:/scratch
+      - ${SOFTWARE_PATH:-software}:/software:ro
       - ./branding:/campus-branding:ro
 
   dex:   # sign-in: local passwords and/or the university's single sign-on
@@ -144,6 +148,7 @@ volumes:
   home:
   projects:
   scratch:
+  software:
   dex-config:
   dex-data:
   caddy-data:

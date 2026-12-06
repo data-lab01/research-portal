@@ -56,6 +56,12 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 | ![VS Code in the browser](docs/images/vscode.png) | ![Xfce desktop in the browser](docs/images/desktop.png) |
 | **Administration page** | **Usage dashboards (Grafana)** |
 | ![Administration page](docs/images/admin.png) | ![Grafana usage dashboard](docs/images/grafana.png) |
+| **AI assistant in JupyterLab** (Campus AI) | **Programs on demand** (QGIS on the desktop) |
+| ![Jupyternaut answering in the JupyterLab chat](docs/images/ai-assistant.png) | ![QGIS started on the Linux desktop](docs/images/qgis.png) |
+| **Request an account** | **Files with project, scratch and Google Drive** |
+| ![The request-an-account page](docs/images/register.png) | ![Files app with shortcuts and a cloud drive](docs/images/files.png) |
+| **Job templates** | **LibreOffice** |
+| ![Job Composer templates](docs/images/job-templates.png) | ![LibreOffice on the desktop](docs/images/libreoffice.png) |
 | **RStudio** (x86_64) | **Terminal** |
 | ![RStudio Server](docs/images/rstudio.png) | ![Terminal with the scheduler](docs/images/terminal.png) |
 
@@ -66,10 +72,14 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 | **JupyterLab** | Python 3 and R notebooks with pandas, NumPy, SciPy, scikit-learn, matplotlib, seaborn, statsmodels |
 | **RStudio** | RStudio Server for R scripts, R Markdown and Quarto (x86_64 servers) |
 | **VS Code** | Visual Studio Code in the browser (code-server), with a terminal |
-| **Linux desktop** | An Xfce desktop in the browser (noVNC) for programs with windows, with a file manager, terminal and Firefox |
+| **Linux desktop** | An Xfce desktop in the browser (noVNC) with LibreOffice, Inkscape and GIMP; QGIS, GNU Octave, ParaView and gnuplot added on demand with their own tiles |
 | **Terminal** | A shell on the compute node in the browser: `sbatch`, `squeue`, `git`, `R`, `python` |
-| **Files** | Upload, download, edit and share files; home folders plus shared project folders |
-| **Jobs** | Job Composer and Active Jobs for long calculations that run without a browser |
+| **Files** | Upload, download, edit and share files; home, project folders and scratch in one place, plus each person's own Google Drive or OneDrive |
+| **Jobs** | Job Composer with ready-made templates (Python, R, job arrays, containers, GPU, Octave) and Active Jobs |
+| **Software modules** | `module load` with Lmod, a Module Browser, and one-command installs into `/software` (catalogue, Spack, or your own MATLAB, Stata, SPSS with their own tiles) |
+| **Containers** | Apptainer in sessions and jobs: `apptainer exec docker://...` (optional) |
+| **AI assistant** | Jupyter AI chat and `%%ai` in JupyterLab, connected to the university's own Campus AI server (optional) |
+| **Account requests** | A "Request an account" page; administrators approve or reject on the Administration page (optional) |
 | **Job e-mails** | When a batch job ends, an e-mail with what it used against what it asked for, and advice for next time |
 | **Fair sharing** | Limits per person, separate shares for students, staff and research projects; people who used less recently go first |
 | **Storage quotas** | Everyone sees their home folder use; warnings at the quota, new jobs paused far above it; `/scratch` cleaned daily |
@@ -82,7 +92,7 @@ With Docker Desktop (Windows, macOS) or Docker Engine (Linux) and 8 GB of memory
 
 ```bash
 mkdir research-portal-test && cd research-portal-test
-docker run --rm -v "$PWD":/kit wamarobert/research-portal:1.2.0 get-kit
+docker run --rm -v "$PWD":/kit wamarobert/research-portal:1.3.0 get-kit
 bash install.sh --yes --host localhost --name "Uganda Martyrs University, Nkozi" --domain umu.ac.ug --demo
 ```
 
@@ -105,7 +115,7 @@ On a Linux server (Ubuntu 22.04/24.04, Debian 12, Rocky/RHEL 9; x86_64 or ARM64)
 
 ```bash
 sudo mkdir -p /opt/research-portal
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.2.0 get-kit
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.3.0 get-kit
 cd /opt/research-portal
 sudo bash install.sh
 ```
@@ -182,5 +192,5 @@ account files over NFS or a NAS. See [Adding compute servers](docs/ADMIN-GUIDE.m
 
 This kit is MIT licensed. It installs unmodified open-source software under its own licences: Open OnDemand (MIT),
 Slurm (GPL-2.0, built from the official source with one small container patch in `images/patches/`), Dex
-(Apache-2.0), JupyterLab (BSD-3), code-server (MIT), Xfce (GPL-2.0), TigerVNC (GPL-2.0), noVNC (MPL-2.0), Grafana (AGPL-3.0, optional), RStudio Server (AGPL-3.0), R (GPL-2/3), Caddy (Apache-2.0),
+(Apache-2.0), JupyterLab (BSD-3), code-server (MIT), Xfce (GPL-2.0), TigerVNC (GPL-2.0), noVNC (MPL-2.0), LibreOffice (MPL-2.0, from libreoffice.org), Inkscape, GIMP (GPL), rclone (MIT); added on demand from conda-forge: QGIS, GNU Octave, gnuplot (GPL), ParaView (BSD-3-Clause), micromamba (BSD-3-Clause); Lmod (MIT), Apptainer (BSD-3-Clause), Jupyter AI (BSD-3-Clause), Spack (Apache-2.0/MIT, downloaded on first use), Grafana (AGPL-3.0, optional), RStudio Server (AGPL-3.0), R (GPL-2/3), Caddy (Apache-2.0),
 MariaDB (GPL-2.0). The Open OnDemand credit stays in the portal footer.

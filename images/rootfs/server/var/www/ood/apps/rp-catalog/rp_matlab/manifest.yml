@@ -1,0 +1,8 @@
+---
+name: "MATLAB"
+category: "Interactive Apps"
+subcategory: "Science"
+role: "batch_connect"
+icon: "fa://chart-area"
+description: |
+  Numerical computing and Simulink. Opens a Linux desktop in your browser with MATLAB already started. Uses the university's licence.

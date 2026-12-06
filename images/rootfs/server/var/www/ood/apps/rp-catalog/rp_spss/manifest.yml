@@ -1,0 +1,8 @@
+---
+name: "IBM SPSS Statistics"
+category: "Interactive Apps"
+subcategory: "Science"
+role: "batch_connect"
+icon: "fa://table"
+description: |
+  Statistics for the social sciences. Opens a Linux desktop in your browser with IBM SPSS Statistics already started. Uses the university's licence.

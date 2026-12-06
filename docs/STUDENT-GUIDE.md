@@ -13,6 +13,10 @@ servers. Nothing to install, and your files are kept between sessions.
 
 Forgotten password? The ICT help desk gives you a new one (bring your student ID). Keep your slip private.
 
+**No account yet?** If the sign-in page shows **Request an account**, use it: type your student ID, name and
+course. When an administrator approves it, the password comes to your university e-mail (or you collect a slip
+from the ICT help desk). Otherwise your lecturer or the help desk arranges accounts.
+
 ## Starting JupyterLab, RStudio or VS Code
 
 1. On the dashboard, click **JupyterLab** (or RStudio, or VS Code).
@@ -39,7 +43,7 @@ If your session stays "Queued", the computer is busy or you already have session
 
 Some programs have windows rather than a notebook or a command line. Click **Desktop**, choose the hours, cores
 and memory, **Launch**, then **Launch Desktop**: a full Linux desktop opens in a new tab, with a file manager
-(your home folder), a terminal, a text editor and Firefox. Copy and paste between your computer and the desktop
+(your home folder), a terminal, a text editor, Firefox, LibreOffice (open Word, Excel and PowerPoint files), a PDF viewer, Inkscape (figures and posters) and GIMP (images), and any scientific programs your ICT team added, such as QGIS (maps), GNU Octave (like MATLAB) or ParaView (3D visualisation). Find them under Applications in the top-left corner; added programs also have their own button on the dashboard, which opens the desktop with the program already started. Copy and paste between your computer and the desktop
 through the clipboard in the side panel (the small arrow on the left edge). Closing the tab does not stop the
 desktop; **Delete** the session when you finish.
 
@@ -51,6 +55,9 @@ desktop; **Delete** the session when you finish.
   folders, edit text files.
 * Group or course folders, if you are a member, are under `/projects`.
 * `/scratch` is fast temporary space for big intermediate files. It is not backed up and may be cleared.
+* **Your Google Drive or OneDrive:** on the Linux desktop, Applications > Internet > **Connect Google Drive** (or
+  OneDrive), sign in in the Firefox window that opens, then in the portal choose Help (?) > **Restart Web Server**.
+  Files then shows `gdrive` (or `onedrive`) in the left column, to copy files between your drive and the computer.
 
 **How much space you have.** The "Your account" panel on the dashboard shows how much of your home folder quota
 you use (for students usually 20 GB). Near the quota you get an e-mail; far above it, new sessions and jobs cannot
@@ -72,6 +79,26 @@ openpyxl. The **R** kernel runs R. To add a Python package for yourself:
 then restart the kernel (Kernel → Restart Kernel). In R: `install.packages("janitor")` (installs into your home
 folder the first time it asks).
 
+## Printing
+
+The research computer has no printers. To print, make a PDF and print it from your own computer or the campus
+print service:
+
+* **LibreOffice:** File > Export as PDF. **Firefox:** Print > Destination "Save to PDF". **JupyterLab:**
+  File > Save and Export Notebook As > HTML (or PDF, if your notebook allows), or print the HTML page from your own
+  browser. **RStudio:** knit to PDF or HTML.
+* Save it in your home folder, then download it with **Files** (tick it, **Download**) and print it as usual.
+
+## The AI assistant
+
+If your university turned it on, JupyterLab has an AI chat: click the speech-bubble icon in the left side bar and
+ask, for example, "Why does this cell give a KeyError?" or "Plot rainfall per month as a bar chart". In a notebook,
+a cell that starts with `%%ai` sends the rest of the cell as a question. The questions go to the university's own
+AI server.
+
+Use it to learn, not to hand in its work as yours: check what it says (it can be confidently wrong), and follow
+your course's rules on AI. Do not paste passwords or other people's personal data.
+
 ## The terminal
 
 **Clusters → Research computer Shell Access** opens a terminal on the computer. Useful commands:
@@ -80,12 +107,13 @@ folder the first time it asks).
 squeue --me          # your sessions and jobs
 nproc                # CPU cores you can see
 python3 --version    # or: R --version
+module avail         # extra software the ICT team installed
 ```
 
 ## Long calculations
 
 A calculation that runs for hours does not need an open browser: write it as a script and submit it as a **batch
-job** (Jobs → Job Composer). Your lecturer or the researcher guide explains how. When the job finishes you may
+job** (Jobs → Job Composer → New Job → From Template: ready-made Python and R jobs to start from). Your lecturer or the researcher guide explains how. When the job finishes you may
 get an e-mail saying how much of the computer it used, with tips for asking for the right amount next time.
 
 ## Fair use

@@ -3,6 +3,7 @@
 cd "${HOME}"
 export PATH="/opt/jupyter/bin:${PATH}"
 export JUPYTER_RUNTIME_DIR="${TMPDIR:-/tmp}/jupyter-${USER}-${SLURM_JOB_ID:-$$}"
+[ -x /usr/local/sbin/rp-jupyter-ai-user ] && /usr/local/sbin/rp-jupyter-ai-user   # the campus AI model, if none is set
 echo "Starting JupyterLab on ${host}:${port}"
 exec jupyter lab --no-browser --ip=0.0.0.0 --port="${port}" \
   --ServerApp.base_url="/node/${host}/${port}/" \

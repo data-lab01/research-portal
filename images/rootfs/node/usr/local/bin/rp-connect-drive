@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Research Computing Portal: connect your own Google Drive or OneDrive, so it appears in the portal's Files app and
+# can be used in jobs (rclone copy gdrive:folder ./folder). Run on the Desktop: it signs in through Firefox there.
+set -uo pipefail
+kind=${1:-}
+case "$kind" in
+  gdrive)   label="Google Drive" type=drive    extra=(scope=drive) ;;
+  onedrive) label="OneDrive"     type=onedrive extra=() ;;
+  *) echo "Usage: rp-connect-drive gdrive|onedrive"; exit 1 ;;
+esac
+# the university may use its own sign-in app registration (set by the ICT team; see ADMIN-GUIDE, "Cloud drives")
+[ "$kind" = gdrive ]   && [ -n "${RP_GDRIVE_CLIENT_ID:-}" ]   && extra+=(client_id="$RP_GDRIVE_CLIENT_ID" client_secret="${RP_GDRIVE_CLIENT_SECRET:-}")
+[ "$kind" = onedrive ] && [ -n "${RP_ONEDRIVE_CLIENT_ID:-}" ] && extra+=(client_id="$RP_ONEDRIVE_CLIENT_ID" client_secret="${RP_ONEDRIVE_CLIENT_SECRET:-}")
+echo "Connecting your $label."
+echo
+if [ -z "${DISPLAY:-}" ]; then
+  echo "This needs a web browser: open the Desktop app in the portal, then Applications > Internet > Connect $label."
+  exit 1
+fi
+echo "Firefox opens: sign in with your university account and allow access. Then come back to this window."
+echo
+if rclone config create "$kind" "$type" "${extra[@]}" >/tmp/rp-connect-$USER.log 2>&1 \
+   && rclone lsd "$kind:" --max-depth 1 >/dev/null 2>&1; then
+  chmod 600 ~/.config/rclone/rclone.conf 2>/dev/null
+  echo "Done: your $label is connected as \"$kind\"."
+  echo
+  echo " * In the portal: Help (the ? menu) > Restart Web Server, then Files shows \"$kind\" in the left column."
+  echo " * In a terminal or job:  rclone ls $kind:    rclone copy $kind:my-folder ./my-folder"
+  echo " * To disconnect:  rclone config delete $kind   (and remove the portal's access in your account settings)"
+else
+  echo "Could not connect. Details:"; tail -5 /tmp/rp-connect-$USER.log
+  rclone config delete "$kind" >/dev/null 2>&1
+fi
+rm -f /tmp/rp-connect-$USER.log
+echo; read -r -p "Press Enter to close this window. " _

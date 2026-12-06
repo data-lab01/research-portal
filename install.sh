@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Research Computing Portal 1.2 -- installer
+#  Research Computing Portal 1.3 -- installer
 #  Packaged by Robert Bakyayita · MIT License
 #
 #  Interactive:   sudo bash install.sh
@@ -16,7 +16,7 @@
 #    --demo                          also create the sample accounts from the docs (only with --host localhost)
 # =====================================================================
 set -euo pipefail
-KIT_VERSION="1.2.0"
+KIT_VERSION="1.3.0"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 

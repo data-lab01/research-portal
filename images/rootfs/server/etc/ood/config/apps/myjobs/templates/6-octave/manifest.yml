@@ -1,0 +1,5 @@
+---
+name: "MATLAB-style script (Octave)"
+notes: "Runs analysis.m with GNU Octave, which runs most MATLAB code. Needs Octave added by the ICT team (module load octave)."
+script: job.sh
+host: campus

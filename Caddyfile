@@ -8,6 +8,10 @@
 	handle /dex/* {
 		reverse_proxy dex:5556
 	}
+	# account requests (SELF_REGISTRATION=on in .env)
+	handle /register* {
+		reverse_proxy controller:8090
+	}
 	# optional usage dashboards (./manage.sh monitoring on)
 	handle /grafana* {
 		reverse_proxy grafana:3000

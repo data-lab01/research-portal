@@ -8,5 +8,14 @@ mkdir -p "${XDG_CONFIG_HOME}/autostart"
 for f in xfce4-screensaver xfce4-power-manager light-locker xscreensaver xfce-polkit polkit-gnome-authentication-agent-1 xfce4-notifyd geoclue-demo-agent tracker-miner-fs-3; do
   printf '[Desktop Entry]\nHidden=true\n' > "${XDG_CONFIG_HOME}/autostart/${f}.desktop"
 done
+# programs the ICT team added to /software appear in the Applications menu
+export XDG_DATA_DIRS="/software/share:/usr/local/share:/usr/share"
+# a program's own tile (rp_qgis, rp_octave ...) is this desktop with the program started in it
+app="${SLURM_JOB_NAME##*/}"; app="${app#rp_}"
+if [ "${app}" = libreoffice ]; then
+  ( sleep 4; exec libreoffice ) &
+elif [ "${app}" != desktop ] && [[ "${app}" =~ ^[a-z0-9-]+$ ]] && [ -x "/software/apps/${app}/current/rp-start" ]; then
+  ( sleep 4; exec "/software/apps/${app}/current/rp-start" ) &
+fi
 echo "Starting the Xfce desktop on ${host}"
 exec dbus-launch --exit-with-session xfce4-session

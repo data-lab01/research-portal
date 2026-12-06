@@ -1,0 +1,10 @@
+#!/bin/bash
+# Research Computing Portal: Slurm runs this as the job's owner before every job, session and step on this
+# compute server. Each "export NAME=value" line it prints is added to the job's environment: software modules
+# ("module load" also in batch scripts), and the Campus AI address for Jupyter AI and the openai Python library.
+[ -r /accounts/session-env ] || exit 0
+while IFS='=' read -r k v; do
+  case "$k" in ''|\#*) continue ;; esac
+  echo "export $k=$v"
+done < /accounts/session-env
+exit 0

@@ -1,0 +1,5 @@
+---
+name: "GPU job"
+notes: "Asks for one GPU (only if the research computer has GPUs) and checks it with nvidia-smi and PyTorch. Install PyTorch once: pip install --user torch."
+script: job.sh
+host: campus

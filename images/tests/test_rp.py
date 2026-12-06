@@ -258,3 +258,73 @@ class JobEmails(unittest.TestCase):
             self.assertEqual(rpmail.recipient_address("me@other.org", "gnamuli"), "me@other.org")
             self.assertEqual(rpmail.recipient_address("nobody", "nobody"), "")
         os.unlink(f.name)
+
+
+reg_loader = importlib.machinery.SourceFileLoader("rpreg", os.environ.get("RP_REGISTER", "/usr/local/sbin/rp-register"))
+reg_spec = importlib.util.spec_from_loader("rpreg", reg_loader)
+reg = importlib.util.module_from_spec(reg_spec)
+reg_loader.exec_module(reg)
+
+
+class AccountRequests(unittest.TestCase):
+    good = {"role": "student", "ident": "2024-B021-10999", "name": "Mukasa  John", "dept": "Agriculture",
+            "reason": "GIS course", "consent": "yes"}
+
+    def test_valid_request(self):
+        req, err = reg.validate(dict(self.good))
+        self.assertEqual(err, "")
+        self.assertEqual(req["name"], "Mukasa John")            # spaces tidied
+
+    def test_same_username_rule_as_rp(self):
+        for ident in ("2024-B021-10999", "GNamuli", "a.b_c"):
+            self.assertEqual(reg.username_for(ident), rp.username_for(ident))
+
+    def test_refused_inputs(self):
+        for change in ({"role": "admin"}, {"ident": "x"}, {"ident": "me@umu.ac.ug"}, {"ident": "../etc"},
+                       {"name": "<script>"}, {"name": ""}, {"dept": ""}, {"reason": "x" * 601}, {"consent": ""}):
+            req, err = reg.validate(dict(self.good, **change))
+            self.assertIsNone(req, change)
+            self.assertTrue(err)
+
+    def test_form_escapes_values(self):
+        page = reg.form_page({"ident": '"><b>x', "name": "<i>"}, "Problem")
+        self.assertNotIn("<b>x", page)
+        self.assertNotIn("<i>", page)
+        self.assertIn("Problem", page)
+
+
+class SessionSettings(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(rp, "ACC", self.tmp.name)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.tmp.cleanup()
+        for k in ("CAMPUS_AI_URL", "CAMPUS_AI_KEY", "CAMPUS_AI_MODEL"):
+            os.environ.pop(k, None)
+
+    def read(self):
+        with open(os.path.join(self.tmp.name, "session-env")) as f:
+            return dict(l.strip().split("=", 1) for l in f if "=" in l and not l.startswith("#"))
+
+    def test_modules_without_ai(self):
+        rp.write_session_env()
+        env = self.read()
+        self.assertIn("/software/modulefiles", env["MODULEPATH"])
+        self.assertNotIn("OPENAI_BASE_URL", env)
+
+    def test_campus_ai(self):
+        os.environ.update(CAMPUS_AI_URL="https://ai.example.ac.ug/api/", CAMPUS_AI_KEY="sk-1 2",
+                          CAMPUS_AI_MODEL="llama3.1:8b; rm -rf")
+        rp.write_session_env()
+        env = self.read()
+        self.assertEqual(env["OPENAI_BASE_URL"], "https://ai.example.ac.ug/api")
+        self.assertEqual(env["OPENAI_API_KEY"], "sk-12")              # no spaces reach the job environment
+        self.assertEqual(env["CAMPUS_AI_MODEL"], "llama3.1:8brm-rf")   # only model-name characters
+
+    def test_bad_address_refused(self):
+        os.environ["CAMPUS_AI_URL"] = "ai.example.ac.ug; echo"
+        with self.assertRaises(SystemExit):
+            rp.write_session_env()

@@ -1,0 +1,5 @@
+---
+name: "R script"
+notes: "Runs analysis.R with Rscript. Install extra packages once in RStudio or a terminal (install.packages), they are then found here too."
+script: job.sh
+host: campus

@@ -39,4 +39,11 @@ if [ -f /etc/slurm/job_submit.lua ] && [ -d /home ]; then
     chmod 644 /run/rp-no-job-emails.new; mv /run/rp-no-job-emails.new /run/rp-no-job-emails
   fi
 fi
+# compute servers: Jupyter AI settings follow /accounts/session-env (Campus AI address, written by rp setup)
+if [ -x /usr/local/sbin/rp-jupyter-ai-config ] && [ -f "$A/session-env" ]; then
+  sum=$(md5sum "$A/session-env" | cut -d' ' -f1)
+  if [ "$sum" != "$(cat /run/rp-session-env.md5 2>/dev/null)" ]; then
+    /usr/local/sbin/rp-jupyter-ai-config && echo "$sum" > /run/rp-session-env.md5
+  fi
+fi
 [ "$changed" = 1 ] && [ "${1:-}" = -v ] && echo "rp-sync-accounts: accounts updated" || true

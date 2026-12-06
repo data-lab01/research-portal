@@ -1,0 +1,9 @@
+---
+name: "LibreOffice"
+category: "Interactive Apps"
+subcategory: "Office"
+role: "batch_connect"
+icon: "fa://file-word"
+description: |
+  Writer, Calc and Impress: open and edit Word, Excel and PowerPoint files and CSV results without downloading
+  them. Opens a Linux desktop in your browser with LibreOffice already started.

@@ -6,7 +6,7 @@ Accounts live in /accounts/users.json and /accounts/projects.json. From them thi
   /dex/config.json                 the sign-in service (local passwords and/or the university's SSO)
   Slurm accounting                 accounts, QOS limits and fair-share associations (sacctmgr)
 """
-import argparse, csv, datetime, html, json, os, re, secrets, shutil, subprocess, sys, tempfile
+import argparse, csv, datetime, html, json, os, re, secrets, shutil, stat, subprocess, sys, tempfile, time
 
 ACC = "/accounts"
 DEX = "/dex/config.json"
@@ -242,7 +242,12 @@ def write_dex_theme():
             "__SUPPORT__": html.escape(env("SUPPORT_CONTACT", "the ICT help desk")),
             "__DOMAIN__": html.escape(env("ACCOUNT_EMAIL_DOMAIN", "university.ac.ug")),
             "__BACKGROUND__": "--photo" if photo else "",
-            "__APPS__": login_apps()}
+            "__APPS__": login_apps(),
+            "__HELP__": (f'Forgotten your password? Contact {html.escape(env("SUPPORT_CONTACT", "the ICT help desk"))}. '
+                         'No account yet? <a href="/register">Request an account</a>.'
+                         if env("SELF_REGISTRATION", "off").lower() == "on" else
+                         f'Forgotten your password, or no account yet? Contact '
+                         f'{html.escape(env("SUPPORT_CONTACT", "the ICT help desk"))}.')}
     for name in os.listdir(os.path.join(tmp, "templates")):
         path = os.path.join(tmp, "templates", name)
         with open(path) as f:
@@ -367,11 +372,10 @@ def read_people(source):
     return people
 
 
-def cmd_add_users(a):
-    users, projects = load("users.json", {}), load("projects.json", {})
+def create_accounts(role, people, users, projects):
+    """Add accounts for (ID, name) pairs; returns (slip rows, new usernames, number that already existed)."""
     domain = env("ACCOUNT_EMAIL_DOMAIN") or die("ACCOUNT_EMAIL_DOMAIN is not set")
     local = env("LOCAL_PASSWORDS", "true").lower() != "false"
-    people = [(a.id, a.name or "")] if getattr(a, "id", None) else read_people(a.file)
     taken = {d["uid"] for d in users.values()}
     rows, added, existing = [], [], 0
     for ident, name in people:
@@ -382,17 +386,25 @@ def cmd_add_users(a):
         uid = max(taken | {FIRST_UID - 1}) + 1
         taken.add(uid)
         pw = new_password() if local else ""
-        users[u] = {"role": a.role, "name": name or ident, "email": f"{ident.lower()}@{domain}", "uid": uid,
+        users[u] = {"role": role, "name": name or ident, "email": f"{ident.lower()}@{domain}", "uid": uid,
                     "hash": bcrypt_hash(pw) if pw else "", "created": datetime.date.today().isoformat()}
         added.append(u)
-        rows.append([name or ident, u, users[u]["email"], pw, a.role, env("PORTAL_HOST")])
+        rows.append([name or ident, u, users[u]["email"], pw, role, env("PORTAL_HOST")])
+    if added:
+        save(users, projects)
+        for u in added:
+            make_home(u, users[u])
+            slurm_user(u, users[u], projects)
+    return rows, added, existing
+
+
+def cmd_add_users(a):
+    users, projects = load("users.json", {}), load("projects.json", {})
+    people = [(a.id, a.name or "")] if getattr(a, "id", None) else read_people(a.file)
+    rows, added, existing = create_accounts(a.role, people, users, projects)
     if not added:
         print(f"No new accounts ({existing} already existed)")
         return
-    save(users, projects)
-    for u in added:
-        make_home(u, users[u])
-        slurm_user(u, users[u], projects)
     print(f"Added {len(added)} {a.role} account(s)" + (f"; {existing} already existed" if existing else ""))
     write_outputs(rows, f"accounts-{a.role}")
 
@@ -667,6 +679,193 @@ def cmd_measure(a):
               f"{', '.join(sorted(warn)) or 'none'}; jobs blocked: {', '.join(blocked) or 'none'}")
 
 
+def send_mail(to, subject, text):
+    """E-mail through the SMTP settings in .env; False when no mail server is set or sending failed."""
+    try:
+        import importlib.machinery
+        mail = importlib.machinery.SourceFileLoader("rpmail", "/usr/local/sbin/rp-mail").load_module()
+        c = mail.conf()
+        if not c.get("SMTP_HOST"):
+            return False
+        mail.send(c, to, subject, text)
+        return True
+    except Exception as ex:                                  # a mail problem must not stop the command
+        print(f"e-mail to {to} failed: {ex}", file=sys.stderr)
+        return False
+
+
+# ------------------------------------------------------------------ account requests (the /register page)
+REQ_DIR = os.path.join(ACC, "requests")
+
+
+def load_requests():
+    out = {}
+    if os.path.isdir(REQ_DIR):
+        for n in sorted(os.listdir(REQ_DIR)):
+            if n.endswith(".json"):
+                try:
+                    with open(os.path.join(REQ_DIR, n)) as f:
+                        r = json.load(f)
+                    if re.match(r"^[a-z0-9]{6}$", r.get("id", "")) and r.get("role") in ROLES:
+                        out[r["id"]] = r
+                except (OSError, ValueError):
+                    pass
+    return out
+
+
+def log_request(r, decision, by, note=""):
+    entry = {k: r.get(k) for k in ("id", "time", "role", "ident", "name", "dept")}
+    entry.update(decision=decision, on=datetime.datetime.now().isoformat(timespec="seconds"), by=by, note=note)
+    path = os.path.join(ACC, "requests-log.jsonl")
+    with open(path, "a") as f:
+        f.write(json.dumps(entry) + "\n")
+    os.chmod(path, 0o600)
+
+
+def cmd_requests(a):
+    reqs = load_requests()
+    who = os.environ.get("RP_ADMIN") or "administrator"
+    if a.action == "list":
+        if env("SELF_REGISTRATION", "off").lower() != "on":
+            print("Account requests are switched off (SELF_REGISTRATION in .env).")
+        if not reqs:
+            print("No account requests waiting.")
+            return
+        print(f"{len(reqs)} account request(s) waiting:\n")
+        for r in reqs.values():
+            print(f"  {r['id']}  {r['time']}  {r['role']:7}  {r['ident']}  {r['name']}")
+            print(f"          {r['dept']}")
+            if r.get("reason"):
+                print(f"          \"{r['reason'][:300]}\"")
+            print()
+        print("Approve:  ./manage.sh requests approve <ref>...      Reject:  ./manage.sh requests reject <ref>... "
+              "[--reason \"...\"]")
+        return
+    if a.action == "notify":
+        notified = load(".requests-notified.json", [])
+        new = [r for i, r in reqs.items() if i not in notified]
+        users = load("users.json", {})
+        admins = [d["email"] for d in users.values() if d.get("admin") and not d.get("demo")]
+        if new and admins and env("SMTP_HOST"):
+            text = (f"{len(new)} new account request(s) for the research computer:\n\n"
+                    + "".join(f"  {r['id']}  {r['role']}  {r['ident']}  {r['name']} ({r['dept']})\n" for r in new)
+                    + f"\nSee them on the Administration page (https://{env('PORTAL_HOST')}/pun/sys/dashboard/custom/admin)"
+                    "\nor with: sudo ./manage.sh requests\n")
+            for to in admins:
+                send_mail(to, f"Research computer: {len(new)} new account request(s)", text)
+        atomic_write(os.path.join(ACC, ".requests-notified.json"), json.dumps(sorted(reqs)), 0o600)
+        return
+    if a.action == "apply":
+        apply_web_decisions(reqs)
+        return
+    missing = [i for i in a.ids if i not in reqs]
+    if missing:
+        die(f"no waiting request {', '.join(missing)} (./manage.sh requests lists them)")
+    slips = []
+    for i in a.ids:
+        res = (reject_request if a.action == "reject" else approve_request)(reqs[i], who, a.reason)
+        print(res["message"])
+        if res.get("slip"):
+            slips.append(res["slip"])
+    write_outputs(slips, "accounts-requests")
+
+
+def _sign():
+    return f"\n\nQuestions: {env('SUPPORT_CONTACT', 'the ICT help desk')}\n-- Research Computing, {env('INSTITUTION_NAME')}"
+
+
+def reject_request(r, who, reason=""):
+    i = r["id"]
+    text = (f"Dear {r['name']},\n\nYour request for an account on the research computer ({i}) was not approved."
+            + (f"\n\nReason: {reason}" if reason else "") + _sign())
+    mailed = send_mail(r["email"], "Research computer: your account request", text)
+    log_request(r, "rejected", who, reason)
+    os.remove(os.path.join(REQ_DIR, f"{i}.json"))
+    return {"ref": i, "decision": "rejected", "name": r["name"], "email": r["email"], "mailed": mailed,
+            "message": f"{i}: rejected ({r['ident']}, {r['name']})" + ("; e-mail sent" if mailed else "")}
+
+
+def approve_request(r, who, reason=""):
+    i = r["id"]
+    users, projects = load("users.json", {}), load("projects.json", {})
+    rows, added, _ = create_accounts(r["role"], [(r["ident"], r["name"])], users, projects)
+    os.remove(os.path.join(REQ_DIR, f"{i}.json"))
+    if not added:
+        log_request(r, "already existed", who)
+        return {"ref": i, "decision": "existed", "name": r["name"], "email": r["email"],
+                "message": f"{i}: {username_for(r['ident'])} already has an account; request closed"}
+    name, user, email, pw, role, _ = rows[0]
+    pw_text = (f"Password: {pw}   (keep it private; the dashes are part of it)" if pw
+               else "Password: your usual university password (single sign-on)")
+    text = (f"Dear {name},\n\nYour account on the research computer is ready.\n\n"
+            f"Go to:      https://{env('PORTAL_HOST')}/\nSign in as: {email}\n{pw_text}\n\n"
+            "The student and researcher guides are linked from the dashboard's Help menu." + _sign())
+    mailed = send_mail(email, "Research computer: your account is ready", text)
+    log_request(r, "approved", who)
+    return {"ref": i, "decision": "approved", "name": name, "email": email, "user": user, "mailed": mailed,
+            "password": "" if mailed else pw, "slip": None if mailed else rows[0],
+            "message": f"{i}: approved, account {user}" + ("; password e-mailed to " + email if mailed else "; slip in out/")}
+
+
+def apply_web_decisions(reqs):
+    """Approve/Reject buttons on the Administration page: the administrator's browser writes
+    ~/.rp-decisions/<ref>.approve or .reject (only they can write in their home folder). Each file is checked to be
+    a plain file owned by a current administrator, then carried out; the result goes back to
+    ~/.rp-decisions/done/<ref>.json for the page (with the password when no e-mail was sent)."""
+    users = load("users.json", {})
+    acted = False
+    for u, d in sorted(users.items()):
+        if not d.get("admin"):
+            continue
+        box = os.path.join(HOME, u, ".rp-decisions")
+        done = os.path.join(box, "done")
+        if os.path.isdir(done) and not os.path.islink(done):    # dismissed results, and anything older than a week
+            for n in os.listdir(done):
+                f = os.path.join(done, n)
+                try:
+                    if os.path.isfile(f) and (os.path.getsize(f) <= 2 or time.time() - os.path.getmtime(f) > 7 * 86400):
+                        os.remove(f)
+                except OSError:
+                    pass
+        try:
+            st = os.lstat(box)
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != d["uid"]:
+            continue
+        for n in sorted(os.listdir(box)):
+            m = re.match(r"^([a-z0-9]{6})\.(approve|reject)$", n)
+            path = os.path.join(box, n)
+            if not m:
+                continue
+            fst = os.lstat(path)
+            reason = ""
+            if stat.S_ISREG(fst.st_mode) and fst.st_uid == d["uid"] and fst.st_size <= 2000:
+                with open(path, errors="replace") as f:
+                    reason = " ".join(f.read().split())[:300]
+            os.remove(path)
+            if not stat.S_ISREG(fst.st_mode) or fst.st_uid != d["uid"]:
+                continue
+            ref, act = m.groups()
+            if ref in reqs:
+                res = (approve_request if act == "approve" else reject_request)(reqs.pop(ref), u, reason)
+            else:
+                res = {"ref": ref, "decision": "gone", "message": f"{ref}: already decided"}
+            res.pop("slip", None)
+            res["time"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            done = os.path.join(box, "done")
+            os.makedirs(done, exist_ok=True)
+            os.chown(done, d["uid"], ROLES[d["role"]][1])
+            os.chmod(done, 0o700)
+            out = os.path.join(done, f"{ref}.json")
+            atomic_write(out, json.dumps(res), 0o600)
+            os.chown(out, d["uid"], ROLES[d["role"]][1])
+            print(f"{res['message']} (by {u} on the Administration page)")
+            acted = True
+    if acted:
+        cmd_report(argparse.Namespace(quiet=True))
+
+
 def quota_mail(u, d, e, block):
     try:
         import importlib.machinery
@@ -779,6 +978,14 @@ def run_lines(cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout.splitlines()
 
 
+def current_storage(users, projects):
+    """The hourly measurement, without accounts and projects removed since then."""
+    st = load("storage.json", {})
+    st["homes"] = {u: e for u, e in st.get("homes", {}).items() if u in users}
+    st["projects"] = {p: e for p, e in st.get("projects", {}).items() if p in projects}
+    return st
+
+
 def cmd_report(a):
     """Everything the Administration page shows, as /accounts/report.json (readable by administrators only)."""
     users, projects = load("users.json", {}), load("projects.json", {})
@@ -813,11 +1020,19 @@ def cmd_report(a):
             "projects": {p: {"members": len(d["members"]), "title": d.get("title", ""), "shares": d.get("shares", 1)}
                          for p, d in projects.items()},
             "usage_30_days": summarise_jobs(rows, today),
-            "storage": load("storage.json", {}),
+            "storage": current_storage(users, projects),
             "settings": {k: env(k) for k in ("STUDENT_MAX_CPUS", "STUDENT_MAX_MEMORY_GB", "STAFF_MAX_CPUS",
                                               "STAFF_MAX_MEMORY_GB", "INTERACTIVE_MAX_HOURS", "BATCH_MAX_DAYS",
                                               "HOME_QUOTA_GB_STUDENT", "HOME_QUOTA_GB_STAFF", "PROJECT_QUOTA_GB",
                                               "SCRATCH_MAX_DAYS", "JOB_EMAILS")},
+            "requests": {"open": env("SELF_REGISTRATION", "off").lower() == "on",
+                         "waiting": [{k: r.get(k) for k in ("id", "time", "role", "ident", "name", "dept", "reason")}
+                                     for r in load_requests().values()]},
+            "features": {"campus_ai": env("CAMPUS_AI_URL"), "campus_ai_model": env("CAMPUS_AI_MODEL"),
+                         "apptainer": env("APPTAINER", "off").lower() == "on",
+                         "software": sorted(n for n in (os.listdir("/software/modulefiles")
+                                                        if os.path.isdir("/software/modulefiles") else [])
+                                            if not n.startswith("."))},
             "mail": bool(env("SMTP_HOST")), "grafana": env("GRAFANA", "off").lower() == "on",
             "host": env("PORTAL_HOST")}
     path = os.path.join(ACC, "report.json")
@@ -827,9 +1042,33 @@ def cmd_report(a):
         print(f"Report written: {len(rows)} jobs in 30 days, {len(nodes)} compute server(s)")
 
 
+def write_session_env():
+    """Settings every job, session and terminal on the compute servers gets (rp-task-prolog, profile.d): software
+    modules and the Campus AI address. In /accounts, so extra compute servers see changes without a restart. The
+    Campus AI key is readable by everyone who uses the portal (their sessions need it): give the portal its own
+    Campus AI account."""
+    lines = ["# written by rp setup from .env -- do not edit; ./manage.sh setup applies changes",
+             "MODULEPATH=/software/modulefiles:/opt/rp/modulefiles",
+             "BASH_ENV=/usr/share/lmod/lmod/init/bash"]
+    url = env("CAMPUS_AI_URL").rstrip("/")
+    if url:
+        if not re.match(r"^https?://[^\s'\"]+$", url):
+            die("CAMPUS_AI_URL must be an http(s) address without spaces")
+        model = re.sub(r"[^A-Za-z0-9._:/@-]", "", env("CAMPUS_AI_MODEL"))
+        key = re.sub(r"\s", "", env("CAMPUS_AI_KEY")) or "none"
+        lines += [f"OPENAI_BASE_URL={url}", f"OPENAI_API_BASE={url}", f"OPENAI_API_KEY={key}",
+                  f"CAMPUS_AI_MODEL={model}"]
+    for k in ("GDRIVE_CLIENT_ID", "GDRIVE_CLIENT_SECRET", "ONEDRIVE_CLIENT_ID", "ONEDRIVE_CLIENT_SECRET"):
+        v = re.sub(r"[^A-Za-z0-9._~-]", "", env(k))
+        if v:
+            lines.append(f"RP_{k}={v}")
+    atomic_write(os.path.join(ACC, "session-env"), "\n".join(lines) + "\n", 0o644)
+
+
 def cmd_setup(a):
     users, projects = load("users.json", {}), load("projects.json", {})
     save(users, projects)
+    write_session_env()
     for p, d in projects.items():
         make_project_dir(p, d)
     slurm_setup(users, projects, quiet=a.quiet)
@@ -908,6 +1147,11 @@ def main():
     s.add_argument("action", choices=["add", "remove"], nargs="?", default="add")
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_demo)
+    s = sub.add_parser("requests", help="account requests from the /register page")
+    s.add_argument("action", choices=["list", "approve", "reject", "notify", "apply"], nargs="?", default="list")
+    s.add_argument("ids", nargs="*")
+    s.add_argument("--reason", default="")
+    s.set_defaults(fn=cmd_requests)
     s = sub.add_parser("quota", help="storage use and quotas")
     s.add_argument("action", choices=["show", "set"], nargs="?", default="show")
     s.add_argument("name", nargs="?")
@@ -930,6 +1174,8 @@ def main():
         die("give the project name")
     if a.cmd == "quota" and a.action == "set" and (not a.name or a.gb is None or a.gb < 0):
         die("usage: quota set <username or project> <GB>   (0 = no limit)")
+    if a.cmd == "requests" and a.action in ("approve", "reject") and not a.ids:
+        die("give the request reference(s): ./manage.sh requests lists them")
     if a.cmd == "admin" and a.action != "list" and not a.users:
         die("give the username(s)")
     if a.cmd == "project" and a.action == "create" and a.users:

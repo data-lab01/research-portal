@@ -45,7 +45,7 @@ RUN chmod 755 /usr/local/sbin/rp-*
 # ---------------------------------------------------------------- tests for the administration tool
 FROM base AS test
 COPY rootfs/server/usr/local/bin/rp /usr/local/bin/rp
-COPY rootfs/server/usr/local/sbin/rp-user-map rootfs/server/usr/local/sbin/rp-mail /usr/local/sbin/
+COPY rootfs/server/usr/local/sbin/rp-user-map rootfs/server/usr/local/sbin/rp-mail rootfs/server/usr/local/sbin/rp-register /usr/local/sbin/
 COPY tests/ /tests/
 RUN chmod 755 /usr/local/bin/rp /usr/local/sbin/rp-user-map /usr/local/sbin/rp-mail && mkdir -p /etc/rp \
  && python3 -m unittest discover -s /tests -v && touch /tests-passed
@@ -59,7 +59,7 @@ RUN dnf -y install https://yum.osc.edu/ondemand/4.2/ondemand-release-web-4.2-1.e
  && sed -i "s#^gpgkey=.*#gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ondemand file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ondemand-SHA512#" \
       /etc/yum.repos.d/ondemand-web.repo \
  && dnf -y module enable ruby:3.3 nodejs:22 \
- && dnf -y install ondemand mod_auth_openidc mod_ssl openssl mariadb \
+ && dnf -y install ondemand mod_auth_openidc mod_ssl openssl mariadb rclone \
  && dnf clean all
 # Dex's web pages, re-themed for the university (the controller writes the final copy into the sign-in service)
 COPY --from=ghcr.io/dexidp/dex:v2.45.1 /srv/dex/web/ /usr/share/rp/dex-web/
@@ -67,6 +67,7 @@ COPY rootfs/server/ /
 RUN chmod 755 /usr/local/sbin/rp-* /usr/local/bin/rp /var/www/ood/apps/sys/rp_*/template/*.sh.erb \
  && rm -rf /etc/httpd/conf.d/ssl.conf /etc/httpd/conf.d/welcome.conf /var/www/ood/apps/sys/bc_desktop \
  && mkdir -p /etc/ood/config/clusters.d /etc/ood/config/ondemand.d /etc/rp /var/lib/rp \
+ && groupadd -r -g 982 rpreg && useradd -r -u 982 -g rpreg -d /nonexistent -M -s /sbin/nologin rpreg \
  && for f in passwd group shadow; do cp -p /etc/$f /etc/$f.base; done
 # the deployment kit (docker-compose.yml, install.sh, manage.sh, docs ...): see get-kit
 COPY kit/ /opt/research-portal/kit/
@@ -100,6 +101,17 @@ RUN python3.12 -m venv /opt/jupyter \
 RUN R -q -e 'install.packages(c("IRkernel","rmarkdown","knitr"), repos="https://cloud.r-project.org", Ncpus=4)' \
  && PATH=/opt/jupyter/bin:$PATH R -q -e 'IRkernel::installspec(user=FALSE, prefix="/opt/jupyter")' \
  && rm -rf /tmp/Rtmp*
+# Jupyter AI (chat panel and %%ai), connected to the university's own Campus AI server when CAMPUS_AI_URL is set
+RUN /opt/jupyter/bin/pip install --no-cache-dir "jupyter-ai[jupyternaut,magics]==3.2.0"
+# software modules (Lmod: "module avail", "module load") and containers (Apptainer, unprivileged: user namespaces,
+# no setuid). FUSE is not available inside Docker: without the FUSE helpers Apptainer unpacks .sif images into a
+# temporary folder (in /scratch) instead of mounting them.
+RUN dnf -y install Lmod apptainer rclone && dnf clean all \
+ && rm -f /usr/libexec/apptainer/bin/squashfuse_ll /usr/libexec/apptainer/bin/fuse2fs /usr/libexec/apptainer/bin/gocryptfs \
+ && printf '%s\n' 'bind path = /projects' 'bind path = /scratch' >> /etc/apptainer/apptainer.conf \
+ && mkdir -p /opt/rp/modulefiles/R && rv=$(R --version | awk 'NR==1 {print $3}') \
+ && printf '%s\n' "help([[R $rv, the system R (also in RStudio and the R kernel in JupyterLab).]])" \
+      "whatis(\"R $rv (always available; no need to load)\")" > "/opt/rp/modulefiles/R/$rv.lua"
 # VS Code in the browser
 RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo amd64) \
  && dnf -y install https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server-${CODE_SERVER_VERSION}-${arch}.rpm \
@@ -114,7 +126,19 @@ RUN if [ "$TARGETARCH" = amd64 ]; then \
 # Linux desktop in the browser (Xfce through TigerVNC + noVNC) for point-and-click software
 RUN dnf -y install xfce4-session xfce4-panel xfce4-terminal xfwm4 xfdesktop xfce4-settings Thunar mousepad \
       dbus-x11 tigervnc-server python3-websockify firefox liberation-fonts dejavu-sans-fonts xorg-x11-xauth \
- && dnf clean all
+      evince ristretto xfce4-screenshooter \
+ && dnf clean all \
+ && sed -i '/^\[Desktop Entry\]/a NoDisplay=true' /usr/share/applications/xfce4-mail-reader.desktop
+# LibreOffice from libreoffice.org (Rocky's own build has no windows: it only converts files in the background)
+ARG LIBREOFFICE_VERSION=26.8.3
+RUN a=$([ "$TARGETARCH" = arm64 ] && echo aarch64 || echo x86-64) && d=$([ "$TARGETARCH" = arm64 ] && echo aarch64 || echo x86_64) \
+ && curl -fsSL "https://download.documentfoundation.org/libreoffice/stable/${LIBREOFFICE_VERSION}/rpm/${d}/LibreOffice_${LIBREOFFICE_VERSION}_Linux_${a}_rpm.tar.gz" \
+      | tar -xz -C /tmp \
+ && dnf -y install $(find /tmp/LibreOffice_*/RPMS -name "*.rpm") && dnf clean all && rm -rf /tmp/LibreOffice_* \
+ && ln -sf /opt/libreoffice${LIBREOFFICE_VERSION%.*}/program/soffice /usr/local/bin/libreoffice
+# figures for papers (Inkscape, GIMP). Bigger scientific programs (QGIS, Octave, ParaView ...) are not in the image:
+# the ICT team adds them when needed into /software (./manage.sh software add qgis; see rp-app)
+RUN dnf -y install inkscape gimp && dnf clean all
 # people install extra packages for themselves: "pip install --user ..." in the shared Python environment, and
 # install.packages() in R goes to a personal library in the home folder without asking
 RUN sed -i 's/^include-system-site-packages = false/include-system-site-packages = true/' /opt/jupyter/pyvenv.cfg \
@@ -122,7 +146,8 @@ RUN sed -i 's/^include-system-site-packages = false/include-system-site-packages
       'local({ d <- Sys.getenv("R_LIBS_USER"); if (nzchar(d) && !dir.exists(d)) { dir.create(d, recursive = TRUE, showWarnings = FALSE); .libPaths(c(d, .libPaths())) } })' \
       >> /usr/lib64/R/etc/Rprofile.site
 COPY rootfs/node/ /
-RUN chmod 755 /usr/local/sbin/rp-* /usr/local/bin/vncserver && rm -f /etc/ssh/ssh_host_* \
+RUN chmod 755 /usr/local/sbin/rp-* /usr/local/bin/vncserver /usr/local/bin/apptainer /usr/local/bin/rp-connect-drive && rm -f /etc/ssh/ssh_host_* \
+ && ln -sf /usr/local/bin/apptainer /usr/local/bin/singularity \
  && for f in passwd group shadow; do cp -p /etc/$f /etc/$f.base; done
 LABEL org.opencontainers.image.title="Research Computing Portal compute node" \
       org.opencontainers.image.licenses="MIT" \

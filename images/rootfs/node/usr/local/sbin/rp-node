@@ -36,6 +36,40 @@ fi
 # /scratch: fast temporary space for everyone (like /tmp: people can only delete their own files)
 mkdir -p /scratch && chmod 1777 /scratch
 
+# ---- software modules: /software (shared with every compute server) holds software the ICT team installs, and
+# /software/modulefiles its modules. Settings for jobs and terminals come from /accounts/session-env (rp setup).
+mkdir -p /software/modulefiles
+[ "$(stat -c %u /software)" = 0 ] && chmod 755 /software
+
+# the list of modules for the portal's Module Browser (Clusters → Module Browser), refreshed every 10 minutes
+module_list() {
+  local out=/software/.rp-modules spider=/usr/share/lmod/lmod/libexec/spider
+  while true; do
+    mkdir -p "$out" && chmod 755 "$out"
+    if "$spider" -o spider-json /software/modulefiles:/opt/rp/modulefiles > "$out/.campus.json.new" 2>/dev/null \
+       && [ -s "$out/.campus.json.new" ]; then
+      chmod 644 "$out/.campus.json.new"; mv -f "$out/.campus.json.new" "$out/campus.json"
+    fi
+    sleep 600
+  done
+}
+[ "$NODE_NAME" = node1 ] && module_list &
+
+# Apptainer needs unprivileged user namespaces and its own /proc, which Docker's default protections block:
+# ./manage.sh containers on relaxes them for the compute server. Test as an ordinary user, and explain if not.
+rm -f /run/rp-apptainer-off
+if ! out=$(setpriv --reuid=65534 --regid=65534 --clear-groups unshare --user --map-root-user --mount --pid --fork --mount-proc true 2>&1); then
+  if [ "${APPTAINER:-off}" = on ]; then
+    echo "the server does not allow it (${out##*: }); see the administrator guide, \"Containers\"" > /run/rp-apptainer-off
+    log "Apptainer: switched on in .env but not possible here: ${out##*: } (see the administrator guide, Containers)"
+  else
+    echo "they are switched off" > /run/rp-apptainer-off
+    log "Apptainer: off (./manage.sh containers on)"
+  fi
+else
+  log "Apptainer: available"
+fi
+
 # ---- /scratch clean-up: files untouched for SCRATCH_MAX_DAYS days (default 14; 0 = never) are deleted daily
 scratch_cleanup() {
   local days=${SCRATCH_MAX_DAYS:-14}

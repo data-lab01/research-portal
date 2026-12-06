@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Research Computing Portal: programs installed on demand into /software (shared with every compute server), from
+# conda-forge. Each one gets a module (module load qgis), a Desktop menu entry and, for programs with windows, its
+# own tile in the portal. Run as root on a compute server through: ./manage.sh software add|remove|catalogue
+set -euo pipefail
+MM_VERSION=2.10.0-0
+ROOT=/software/apps MF=/software/modulefiles MENU=/software/share/applications PORTAL=/software/.rp-portal
+MM=/software/.rp-apps/micromamba
+export MAMBA_ROOT_PREFIX=/software/.rp-apps/mamba
+
+# name | default version | title | commands | program with windows ("" = command line only) | description
+CATALOGUE='qgis|4.4.0|QGIS|qgis qgis_process|qgis|Maps and geographic information system (GIS)
+octave|9.4.0|GNU Octave|octave octave-cli|octave --gui|Numerical computing, compatible with most MATLAB code
+paraview|6.2.1|ParaView|paraview pvpython pvbatch|paraview|3D and large-data scientific visualisation
+gnuplot|6.0.5|gnuplot|gnuplot||Plots from the command line and scripts'
+
+# programs that need the university's own licence: the ICT team installs them (their installer, their licence
+# server), then links them in:  ./manage.sh software link matlab /software/matlab/R2025b/bin/matlab
+# name | title | description
+LICENSED='matlab|MATLAB|Numerical computing and Simulink (university licence)
+stata|Stata|Statistics and data analysis (university licence)
+spss|IBM SPSS Statistics|Statistics for the social sciences (university licence)'
+
+entry() { printf '%s\n' "$CATALOGUE" | awk -F'|' -v n="$1" '$1 == n'; }
+field() { printf '%s' "$1" | cut -d'|' -f"$2"; }
+
+micromamba() {
+  if [ ! -x "$MM" ]; then
+    local a; case "$(uname -m)" in x86_64) a=linux-64 ;; aarch64) a=linux-aarch64 ;; *) echo "unsupported CPU" >&2; exit 1 ;; esac
+    mkdir -p "${MM%/*}"
+    curl -fsSL -o "$MM.new" "https://github.com/mamba-org/micromamba-releases/releases/download/${MM_VERSION}/micromamba-${a}"
+    chmod 755 "$MM.new" && mv "$MM.new" "$MM"
+  fi
+  "$MM" "$@"
+}
+
+refresh() {   # the Module Browser list, and the portal's tiles (an initializer watches this folder's time)
+  mkdir -p "$PORTAL" && touch "$PORTAL"
+  /usr/share/lmod/lmod/libexec/spider -o spider-json "$MF:/opt/rp/modulefiles" > /software/.rp-modules/.campus.json.new 2>/dev/null \
+    && mv /software/.rp-modules/.campus.json.new /software/.rp-modules/campus.json || true
+}
+
+cmd_add() {
+  local name=${1:?name} e ver title cmds gui desc dir env c icon
+  e=$(entry "$name"); [ -n "$e" ] || { echo "Not in the catalogue: $name (see: ./manage.sh software catalogue)" >&2; exit 1; }
+  ver=${2:-$(field "$e" 2)} title=$(field "$e" 3) cmds=$(field "$e" 4) gui=$(field "$e" 5) desc=$(field "$e" 6)
+  [[ $ver =~ ^[0-9][0-9A-Za-z.+_-]*$ ]] || { echo "Bad version: $ver" >&2; exit 1; }
+  dir=$ROOT/$name/$ver env=$ROOT/$name/$ver/env
+  if [ -x "$env/bin/${cmds%% *}" ]; then echo "$title $ver is already installed."
+  else
+    echo "Installing $title $ver from conda-forge into $dir (a few minutes; 0.5-3 GB) ..."
+    rm -rf "$dir"; mkdir -p "$dir/bin"
+    # downloads from conda-forge now and then break off: try twice, and show why if it still fails
+    micromamba create -y -q -p "$env" -c conda-forge --override-channels "$name=$ver" >/dev/null \
+      || { echo "  download interrupted, trying again ..."; rm -rf "$env"
+           micromamba create -y -q -p "$env" -c conda-forge --override-channels "$name=$ver" >/dev/null; } \
+      || { echo "Could not install $title $ver (above: the reason). Nothing was changed." >&2; rm -rf "$dir"; exit 1; }
+    micromamba clean -y -a -q >/dev/null 2>&1 || true
+  fi
+  mkdir -p "$dir/bin"
+  for c in $cmds; do
+    [ -x "$env/bin/$c" ] || continue
+    cat > "$dir/bin/$c" <<WRAP
+#!/usr/bin/env bash
+# $title $ver ($name, conda-forge): sets up its environment, then starts $c
+export CONDA_PREFIX="$env" PATH="$env/bin:\$PATH"
+for f in "$env"/etc/conda/activate.d/*.sh; do [ -r "\$f" ] && . "\$f"; done
+exec "$env/bin/$c" "\$@"
+WRAP
+    chmod 755 "$dir/bin/$c"
+  done
+  mkdir -p "$MF/$name"
+  cat > "$MF/$name/$ver.lua" <<MOD
+help([[$title $ver: $desc. Installed from conda-forge by ./manage.sh software add $name]])
+whatis("Name: $title")
+whatis("Version: $ver")
+whatis("Description: $desc")
+prepend_path("PATH", "$dir/bin")
+MOD
+  ln -sfn "$ver" "$ROOT/$name/current"
+  if [ -n "$gui" ]; then
+    printf '#!/usr/bin/env bash\nexec %s/bin/%s "$@"\n' "$ROOT/$name/current" "$gui" > "$dir/rp-start"; chmod 755 "$dir/rp-start"
+    icon=$( { find "$env/share/icons/hicolor" -path "*/hicolor/*/apps/*" \( -iname "*${name}*.svg" -o -iname "*${name}*.png" \) 2>/dev/null
+              find "$env/share/pixmaps" -iname "*${name}*" 2>/dev/null; } | sort -V | tail -1 || true)
+    mkdir -p "$MENU"
+    cat > "$MENU/rp-$name.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=$title
+Comment=$desc
+Exec=$ROOT/$name/current/rp-start
+Icon=${icon:-applications-science}
+Categories=Science;Education;
+Terminal=false
+DESK
+    mkdir -p "$PORTAL" && ln -sfn "/var/www/ood/apps/rp-catalog/rp_$name" "$PORTAL/rp_$name"
+  fi
+  chmod -R a+rX "$ROOT/$name" "$MF/$name" /software/share 2>/dev/null || true
+  refresh
+  echo "Ready: $title $ver. In terminals and jobs: module load $name$([ -n "$gui" ] && echo "; on the Desktop: Applications > Education; and its own tile in the portal")."
+}
+
+cmd_link() {
+  local name=${1:-} prog=${2:-} ver=${3:-site} e title desc dir
+  e=$(printf '%s\n' "$LICENSED" | awk -F'|' -v n="$name" '$1 == n')
+  [ -n "$e" ] && [ -n "$prog" ] || { echo "Usage: rp-app link matlab|stata|spss <the program, under /software> [version]" >&2; exit 1; }
+  title=$(field "$e" 2) desc=$(field "$e" 3)
+  case "$prog" in /software/*) ;; *) echo "Install $title under /software first (every compute server sees it there)." >&2; exit 1 ;; esac
+  [ -x "$prog" ] || { echo "Not a program: $prog" >&2; exit 1; }
+  [[ $ver =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]] || { echo "Bad version: $ver" >&2; exit 1; }
+  dir=$ROOT/$name/$ver; mkdir -p "$dir"
+  printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$prog" > "$dir/rp-start"; chmod 755 "$dir/rp-start"
+  mkdir -p "$MF/$name"
+  cat > "$MF/$name/$ver.lua" <<MOD
+help([[$title ($ver): $desc. Linked by ./manage.sh software link $name]])
+whatis("Name: $title")
+whatis("Version: $ver")
+whatis("Description: $desc")
+prepend_path("PATH", "${prog%/*}")
+MOD
+  ln -sfn "$ver" "$ROOT/$name/current"
+  mkdir -p "$MENU"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s/current/rp-start\nIcon=applications-science\nCategories=Science;Education;\nTerminal=false\n' \
+    "$title" "$desc" "$ROOT/$name" > "$MENU/rp-$name.desktop"
+  mkdir -p "$PORTAL" && ln -sfn "/var/www/ood/apps/rp-catalog/rp_$name" "$PORTAL/rp_$name"
+  chmod -R a+rX "$ROOT/$name" "$MF/$name" /software/share 2>/dev/null || true
+  refresh
+  echo "Ready: $title has its own tile in the portal, a Desktop menu entry and a module (module load $name)."
+}
+
+cmd_remove() {
+  local name=${1:?name}; [ -n "$(entry "$name")$(printf '%s\n' "$LICENSED" | awk -F'|' -v n="$name" '$1 == n')" ] || { echo "Not in the catalogue: $name" >&2; exit 1; }
+  [ -d "$ROOT/$name" ] || { echo "$name is not installed."; return; }
+  [ -L "$ROOT/$name/current" ] && [ ! -d "$ROOT/$name/current/env" ] && echo "(Only the link is removed: $name's own installation stays where it is.)"
+  rm -rf "${ROOT:?}/$name" "${MF:?}/$name" "$MENU/rp-$name.desktop" "$PORTAL/rp_$name"
+  refresh; echo "Removed $name."
+}
+
+cmd_catalogue() {
+  printf '%s\n' "$CATALOGUE" | while IFS='|' read -r n v t _ g d; do
+    local s="-"; [ -L "$ROOT/$n/current" ] && s="installed $(readlink "$ROOT/$n/current")"
+    printf '  %-9s %-8s %-17s %s%s\n' "$n" "$v" "$s" "$d" "$([ -z "$g" ] && echo ' (command line)')"
+  done
+  echo; echo "  With the university's licence (install it under /software, then: software link <name> <program>):"
+  printf '%s\n' "$LICENSED" | while IFS='|' read -r n _ d; do
+    local s="-"; [ -L "$ROOT/$n/current" ] && s="linked"
+    printf '  %-9s %-8s %-17s %s\n' "$n" "" "$s" "$d"
+  done
+}
+
+case "${1:-catalogue}" in
+  add) shift; cmd_add "$@" ;;
+  link) shift; cmd_link "$@" ;;
+  remove) shift; cmd_remove "$@" ;;
+  catalogue|list) cmd_catalogue ;;
+  *) echo "Usage: rp-app catalogue | add <name> [version] | link <name> <program> [version] | remove <name>" >&2; exit 1 ;;
+esac

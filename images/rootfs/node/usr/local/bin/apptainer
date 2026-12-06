@@ -1,0 +1,12 @@
+#!/bin/bash
+# Research Computing Portal: Apptainer, with its cache and temporary files in /scratch (not the home folder, which
+# has a quota), and a clear message when containers are switched off on this server.
+if [ -e /run/rp-apptainer-off ]; then
+  echo "Containers (Apptainer) are not available on $(hostname): $(cat /run/rp-apptainer-off)" >&2
+  echo "Ask the ICT team; they switch them on with: ./manage.sh containers on (see the administrator guide)" >&2
+  exit 1
+fi
+export APPTAINER_CACHEDIR=${APPTAINER_CACHEDIR:-/scratch/$USER/.apptainer/cache}
+export APPTAINER_TMPDIR=${APPTAINER_TMPDIR:-/scratch/$USER/.apptainer/tmp}
+mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR" 2>/dev/null
+exec /usr/bin/apptainer "$@"

@@ -37,19 +37,25 @@ read the same settings, so the numbers people see always match what the schedule
 
 ## Software on the compute node
 
-People can install Python and R packages for themselves. For software everyone needs, build your own node image
-on top of the released one:
+People can install Python and R packages for themselves. For software everyone needs there are, from easiest:
+
+1. **The catalogue**: `./manage.sh software add qgis` (also octave, paraview, gnuplot), or `software link` for
+   MATLAB, Stata and SPSS installed with your licence (ADMIN-GUIDE.md, "Software").
+2. **Spack or your own build into `/software`** with a module file: no image rebuild, and every compute server sees
+   it (ADMIN-GUIDE.md, "Software (modules)").
+3. **Containers** people pull themselves, when containers are on.
+4. **Your own node image** on top of the released one, for things that must be in the system itself:
 
 ```dockerfile
 # Dockerfile.node (in the install folder)
-FROM wamarobert/research-portal-node:1.1.0
+FROM wamarobert/research-portal-node:1.3.0
 RUN /opt/jupyter/bin/pip install --no-cache-dir geopandas plotly xgboost
 RUN R -q -e 'install.packages(c("tidyverse", "lme4"), repos = "https://cloud.r-project.org", Ncpus = 4)'
 RUN dnf -y install gdal-devel && dnf clean all
 ```
 
 ```bash
-sudo docker build -f Dockerfile.node -t umu/research-portal-node:1.1.0 .
+sudo docker build -f Dockerfile.node -t umu/research-portal-node:1.3.0 .
 ```
 
 and in `.env`: `NODE_IMAGE=umu/research-portal-node` (the version is `PORTAL_VERSION`). Then
@@ -58,7 +64,8 @@ and in `.env`: `NODE_IMAGE=umu/research-portal-node` (the version is `PORTAL_VER
 ## Apps
 
 The apps are standard Open OnDemand "batch connect" apps, in the server image under
-`/var/www/ood/apps/sys/rp_jupyter`, `rp_rstudio`, `rp_vscode` and `rp_desktop` (source: `images/rootfs/server/var/www/ood/apps/sys/`
+`/var/www/ood/apps/sys/rp_jupyter`, `rp_rstudio`, `rp_vscode`, `rp_desktop` and `rp_libreoffice`; the catalogue
+programs' tiles are in `/var/www/ood/apps/rp-catalog` (source: `images/rootfs/server/var/www/ood/apps/sys/`
 in the repository). Each has:
 
 | File | What it is |
@@ -71,9 +78,10 @@ in the repository). Each has:
 
 The **Desktop** app (`rp_desktop`) uses Open OnDemand's VNC template: TigerVNC and Xfce on the compute node,
 shown in the browser by noVNC. Programs installed on the compute node appear in its Applications menu, which makes
-it the easiest way to offer software with windows (QGIS, MATLAB, Stata, ParaView …) without writing an app.
+it the easiest way to offer software with windows without writing an app. A program in `/software` with a
+`.desktop` file in `/software/share/applications` appears in that menu.
 
-To change an app or add your own (e.g. a launcher that opens MATLAB on the desktop straight away), copy the folder, edit it, and mount
+To change an app or add your own, copy the folder, edit it, and mount
 it into the portal in a `docker-compose.override.yml`:
 
 ```yaml

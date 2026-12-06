@@ -9,8 +9,10 @@ install folder (`/opt/research-portal` unless you chose another), as root.
   [Projects](#projects) · [Single sign-on](#single-sign-on)
 * [Fair sharing and limits](#fair-sharing-and-limits) · [Job e-mails](#job-e-mails) · [GPUs](#gpus) ·
   [Storage](#storage) · [Storage quotas](#storage-quotas) · [Adding compute servers](#adding-compute-servers)
+* [Software (modules)](#software-modules) · [Containers](#containers-apptainer) ·
+  [AI assistant in JupyterLab](#ai-assistant-in-jupyterlab-campus-ai) · [Cloud drives](#cloud-drives-google-drive-onedrive) · [Account requests](#account-requests)
 * [The Administration page](#the-administration-page) · [Usage dashboards](#usage-dashboards-grafana) ·
-  [Backups](#backups) · [Updates](#updates) · [Monitoring](#monitoring) · [Troubleshooting](#troubleshooting)
+  [Printing](#printing) · [Backups](#backups) · [Updates](#updates) · [Monitoring](#monitoring) · [Troubleshooting](#troubleshooting)
 * [Security notes](#security-notes) · [Command reference](#command-reference)
 
 ## Before you start
@@ -43,7 +45,7 @@ The size of the compute node is taken from the server automatically (all CPUs; m
 
 ```bash
 sudo mkdir -p /opt/research-portal
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.2.0 get-kit
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.3.0 get-kit
 cd /opt/research-portal
 sudo bash install.sh
 ```
@@ -81,7 +83,7 @@ runs the whole portal for testing:
 
 ```bash
 mkdir research-portal-test && cd research-portal-test
-docker run --rm -v "$PWD":/kit wamarobert/research-portal:1.2.0 get-kit
+docker run --rm -v "$PWD":/kit wamarobert/research-portal:1.3.0 get-kit
 bash install.sh --yes --host localhost --name "Uganda Martyrs University, Nkozi" --domain umu.ac.ug --demo
 ```
 
@@ -168,6 +170,11 @@ secrets (`chmod 600 .env`). `./manage.sh backup` saves `.env` with everything el
 | `QUOTA_BLOCK_PERCENT` | Above this % of the quota, new jobs are refused | `110` | `0` (or missing, after an upgrade) = only warn | `setup` |
 | **Usage dashboards** | | | | |
 | `GRAFANA`, `COMPOSE_PROFILES`, `GRAFANA_ADMIN_PASSWORD` | Grafana at `/grafana/` | off | Use `./manage.sh monitoring on/off` rather than editing | `monitoring on/off` |
+| **Software, containers, AI, account requests** | | | | |
+| `SOFTWARE_PATH` | A shared folder for `/software` (NFS) | Docker volume | Needed with more compute servers | `restart` |
+| `APPTAINER` | Apptainer containers in jobs and sessions | `off` | Use `./manage.sh containers on/off`; read [Containers](#containers-apptainer) | `containers on/off` |
+| `CAMPUS_AI_URL`, `CAMPUS_AI_KEY`, `CAMPUS_AI_MODEL` | Jupyter AI connected to Campus AI | empty (off) | See [AI assistant](#ai-assistant-in-jupyterlab-campus-ai); new sessions use it | `setup` |
+| `SELF_REGISTRATION`, `SELF_REGISTRATION_ROLES` | The "Request an account" page | `off`, `student,staff` | See [Account requests](#account-requests) | `setup` |
 | **Job e-mails** | | | | |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | The university's mail server | none | Test: `./manage.sh mail-test <address>` | `setup` |
 | `JOB_EMAILS` | `batch` (e-mails for batch jobs) or `off` (only when a job asks) | `batch` | | `setup` |
@@ -481,6 +488,208 @@ Updates: on each compute server set the new `PORTAL_VERSION` in `node.env` and r
 `pull` first (`sudo docker compose -f docker-compose.node.yml --env-file node.env pull`). To retire a server:
 `sudo ./manage.sh node remove node2`, then stop it there with `down`.
 
+## Software (modules)
+
+People choose software with **modules**, as on most university clusters:
+
+```bash
+module avail                 # what is installed
+module load python/3.12      # use it (in a terminal, a batch script, or a notebook's terminal)
+module list                  # what is loaded
+```
+
+Two modules are built in: `python/3.12` (the JupyterLab environment with the data science packages) and `R`.
+Software for everyone goes in **`/software`** on the compute servers: a Docker volume, or `SOFTWARE_PATH` on shared
+storage when there is more than one compute server. Each package gets a folder and a module file in
+`/software/modulefiles`. `sudo ./manage.sh software` lists what people see.
+
+**With Spack (recommended).** [Spack](https://spack.io) builds thousands of research packages from source with
+their dependencies and makes the module file. The first use downloads Spack into `/software/spack`:
+
+```bash
+sudo ./manage.sh software spack list bwa            # is there a package?
+sudo ./manage.sh software spack info samtools       # versions and options
+sudo ./manage.sh software spack install samtools    # build and install (minutes to hours), then the module
+sudo ./manage.sh software spack find                # what is installed
+sudo ./manage.sh software spack uninstall samtools
+```
+
+People then run `module load samtools`. Builds run on node1 and use its CPUs: install big packages outside
+teaching hours. Build files go to `/scratch/.spack-stage`.
+
+**By hand.** For software that comes as a ready-made folder (a vendor's Linux build, a Conda environment):
+
+```bash
+sudo ./manage.sh software shell                    # a root shell on node1 in /software
+mkdir -p /software/qgis-tools/2.1 && cd /software/qgis-tools/2.1 && tar xzf /scratch/qgis-tools-2.1.tar.gz
+mkdir -p /software/modulefiles/qgis-tools
+cat > /software/modulefiles/qgis-tools/2.1.lua <<'EOF'
+help([[QGIS processing tools 2.1 -- ask the GIS lab for help]])
+whatis("QGIS processing tools 2.1")
+prepend_path("PATH", "/software/qgis-tools/2.1/bin")
+prepend_path("LD_LIBRARY_PATH", "/software/qgis-tools/2.1/lib")
+EOF
+exit
+```
+
+People cannot write to `/software`; they install Python and R packages for themselves as before (`pip install
+--user`, `install.packages()`). For a lab's own software, a project folder (`/projects/<name>`) works too: members
+add their own module folder with `module use /projects/<name>/modulefiles`.
+
+
+### Ready-made programs (one command)
+
+Big programs are not in the compute-server image, so it stays small. Add them when someone needs them:
+
+```bash
+./manage.sh software catalogue        # what can be added, and what is installed
+./manage.sh software add qgis         # also: octave, paraview, gnuplot  (optional: a version, e.g. add qgis 4.4.0)
+./manage.sh software remove qgis
+```
+
+Each is installed once from conda-forge into `/software/apps/<name>/<version>` (0.5 to 3 GB, a few minutes) and
+every compute server sees it at once. People get a module (`module load qgis`), an entry in the Desktop's
+Applications menu, and, for programs with windows, a tile on the dashboard that opens the desktop with the program
+started. The tile appears and disappears straight away, without a restart. Octave is pinned to 9.4 because the
+conda-forge build of 10.3 lacks some built-in functions.
+
+### MATLAB, Stata, SPSS (your licence)
+
+These need the university's licence, so the portal cannot download them. Install each one with its own installer
+into `/software` (for example from `./manage.sh software shell`), pointing it at your licence server, then link it:
+
+```bash
+./manage.sh software link matlab /software/matlab/R2025b/bin/matlab R2025b
+./manage.sh software link stata  /software/stata18/xstata-mp 18
+./manage.sh software link spss   /software/spss/bin/stats 31
+```
+
+It gets a tile on the dashboard (a desktop with the program started), a Desktop menu entry and a module.
+`./manage.sh software remove matlab` removes the tile and module but leaves the installation in place. Check that
+your licence allows use on a server by the number of people you expect (concurrent or named-user licences).
+
+### Job Composer templates
+
+**Jobs > Job Composer > New Job > From Template** offers ready-made batch jobs: a Python script, an R script,
+many runs (job array), a container, a GPU job and an Octave (MATLAB-style) script. Each comes with a small working
+example. Add your own: a folder in `images/rootfs/server/etc/ood/config/apps/myjobs/templates/` with
+`manifest.yml` (name, notes, `script: job.sh`) and the files, then rebuild (CUSTOMISING.md).
+
+## Containers (Apptainer)
+
+[Apptainer](https://apptainer.org) (formerly Singularity) runs containers as the person themselves, never as
+root. People run published tools without installing them:
+
+```bash
+apptainer exec docker://rocker/tidyverse:4.4 Rscript analysis.R
+apptainer pull blast.sif docker://ncbi/blast:2.16.0 && apptainer exec blast.sif blastn -version
+```
+
+It is **off by default**. Apptainer needs user namespaces and its own `/proc`, which Docker's default protections
+block, so switching it on runs the compute node with Docker's seccomp filter, AppArmor profile and masked system
+paths **relaxed** (see `docker-compose.apptainer.yml`). People still work as their own Linux user without root, and
+the portal, sign-in and accounts are not affected; but a flaw in the Linux kernel would be easier to exploit from
+the compute node than with the default protections. Many university clusters run Apptainer directly on the
+server, which is the same trade-off. Decide with your security team, then:
+
+```bash
+sudo ./manage.sh containers on      # recreates node1: sessions and jobs running on it stop (it asks first)
+sudo ./manage.sh containers off
+```
+
+`containers on` checks that Apptainer really works and says why if not. **Ubuntu 24.04 and later** block user
+namespaces for unconfined programs; allow them on the server (and on each compute server) first:
+
+```bash
+echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-apptainer.conf
+sudo sysctl --system
+```
+
+Images are cached in `/scratch/<user>/.apptainer` (not the home folder, so they do not count against quotas;
+`SCRATCH_MAX_DAYS` cleans them up). `.sif` files are unpacked into a temporary folder when they run (Docker has no
+FUSE), so the first start of a big image takes a little longer. Extra compute servers use
+`docker-compose.node-apptainer.yml` (`node kit` prints the command). GPU containers: `apptainer exec --nv ...`.
+
+## AI assistant in JupyterLab (Campus AI)
+
+JupyterLab includes [Jupyter AI](https://jupyter-ai.readthedocs.io): a chat panel (Jupyternaut) that explains
+errors, writes and fixes code, and the `%%ai` notebook command. Connected to the university's own
+[Campus AI](https://github.com/data-lab01/campus-ai) server (or any OpenAI-compatible server: vLLM, Ollama),
+**code and data stay on campus**. It is **off** until you set an address:
+
+```bash
+# .env
+CAMPUS_AI_URL=https://ai.umu.ac.ug/api      # Campus AI (Open WebUI): <address>/api ; vLLM or Ollama: <address>/v1
+CAMPUS_AI_KEY=sk-...                        # Campus AI: Settings → Account → API keys, of a "research-portal" account
+CAMPUS_AI_MODEL=llama3.1:8b                 # a model name exactly as Campus AI lists it
+```
+
+then `sudo ./manage.sh setup`. New JupyterLab sessions have the chat (left side bar, speech-bubble icon) and
+`%%ai`; sessions already running keep the old setting until restarted. The same address is given to every job and
+terminal as `OPENAI_BASE_URL` and `OPENAI_API_KEY`, so the `openai` Python library and tools built on it use
+Campus AI without configuration.
+
+* **The key is visible to everyone who uses the portal** (their sessions need it). Make a separate Campus AI
+  account for the portal, give it only the models students may use, and set a rate limit in Campus AI.
+* Campus AI sees each question but not who asked (all come from the portal's account). Its own logs are governed
+  by Campus AI's settings.
+* With `CAMPUS_AI_URL` empty, the Jupyter AI extensions are switched off entirely, so nobody pastes an outside AI
+  service's key into the portal by accident. People can still install other tools themselves.
+* Check from a terminal on the portal: `curl -s -H "Authorization: Bearer $OPENAI_API_KEY" $OPENAI_BASE_URL/models | head`.
+
+## Cloud drives (Google Drive, OneDrive)
+
+Each person can connect their own Google Drive or OneDrive. On the **Desktop**: Applications > Internet >
+**Connect Google Drive** (or OneDrive); Firefox opens on the desktop, they sign in and allow access. Then
+**Help > Restart Web Server** in the portal, and **Files** shows `gdrive` (or `onedrive`) in the left column:
+browse, upload, download and copy between the drive and the research computer. In terminals and jobs:
+`rclone copy gdrive:survey-data ./survey-data`.
+
+The connection is stored in the person's home folder (`~/.config/rclone/rclone.conf`, readable only by them).
+Nothing is shared between people, and the ICT team never sees the drive's password.
+
+Out of the box this uses rclone's own registration with Google and Microsoft, which is shared by every rclone user
+in the world and slows down under load. For more than a few users, register the portal yourself and put the IDs
+in `.env`, then `./manage.sh setup`:
+
+* **Google:** Google Cloud console > a project > enable the Google Drive API > OAuth consent screen (Internal, for
+  your Google Workspace) > Credentials > OAuth client ID, type "Desktop app". `GDRIVE_CLIENT_ID`,
+  `GDRIVE_CLIENT_SECRET`.
+* **Microsoft:** Entra ID > App registrations > New, "Accounts in this organizational directory", redirect URI
+  (Mobile and desktop) `http://localhost:53682/`; API permissions Files.ReadWrite.All, offline_access; a client
+  secret. `ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET`.
+
+Your Google Workspace or Microsoft 365 administrator may have to allow the app first.
+
+## Account requests
+
+Instead of collecting ID lists, let people ask for an account: `SELF_REGISTRATION=on` in `.env`, then
+`sudo ./manage.sh setup`. The sign-in page gets a **Request an account** link to `https://<PORTAL_HOST>/register`:
+
+* People choose student or staff (`SELF_REGISTRATION_ROLES`), and type their ID, name, faculty or course and what
+  they need it for. The sign-in address is always `<ID>@ACCOUNT_EMAIL_DOMAIN`, so with e-mail switched on the
+  password can only reach the university mailbox of that ID.
+* Administrators get an e-mail for new requests (with `SMTP_HOST` set) and see them at the top of the
+  Administration page, each with **Approve** and **Reject** buttons (Reject asks for an optional reason). The
+  decision is carried out within 30 seconds. Without a mail server the new password appears on the page until you
+  click **Dismiss**: hand it over privately.
+
+Or from the command line:
+
+```bash
+sudo ./manage.sh requests                          # waiting requests, with a reference each
+sudo ./manage.sh requests approve k7m2qx p3h9tc    # make the accounts
+sudo ./manage.sh requests reject a8d4wn --reason "Please ask your lecturer to send the class list"
+```
+
+Approving makes the account as `add-user` does and e-mails the password to `<ID>@<domain>`; without a mail
+server it saves a slip in `out/` to hand over. Rejecting e-mails the reason if there is one. Every decision is
+logged in `/accounts/requests-log.jsonl` (in backups).
+
+Check IDs against the student records before approving: anyone can type any ID. The page accepts at most five
+requests per hour from one address and 200 waiting in total, ignores robots that fill a hidden field, and runs as
+an unprivileged user that can only write request files.
+
 ## The Administration page
 
 `https://<your address>/pun/sys/dashboard/custom/admin`, or the **Administration** button for administrators.
@@ -495,9 +704,11 @@ It is refreshed every 10 minutes by the controller (`./manage.sh report` refresh
 | Why jobs are waiting | `Resources` = full (time to add a server); `QOSMax…` = people at their limits |
 | Top people | CPU hours and **efficiency** (CPU time used ÷ reserved, finished batch jobs). Red badges are people to talk to: they reserve cores their programs do not use |
 | Storage | The biggest folders against their quotas |
-| Current settings | Limits, quotas and options as set in `.env` |
+| Account requests | Waiting requests with Approve and Reject buttons, and the results of recent decisions |
+| Current settings | Limits, storage and features (AI assistant, containers, software, account requests, e-mails) |
 
-Warnings appear at the top when sample accounts exist or no mail server is set.
+A line at the top notes sample accounts and a missing mail server; on a real install sample accounts get a
+warning to remove them.
 
 ## Usage dashboards (Grafana)
 
@@ -516,6 +727,12 @@ the portal was installed.
 Add accounts for colleagues in Grafana (*Administration → Users*), as *Viewer* unless they should edit dashboards.
 Grafana's data (users, your own dashboards) is in the volume `research-portal_grafana` and in backups.
 `./manage.sh monitoring off` stops it.
+
+## Printing
+
+The portal has no printing on purpose: the compute servers sit in the server room, and campus printers are behind
+the university's own print system. People export PDFs (the guides explain how), download them with Files and
+print from their own computers or the campus print service. Nothing to set up.
 
 ## Backups
 
@@ -540,8 +757,8 @@ not survive a disk failure. Restoring stops running sessions and jobs.
 ```bash
 cd /opt/research-portal
 sudo ./manage.sh backup
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.2.0 get-kit   # new kit files
-# compare .env with the new .env.example; set PORTAL_VERSION=1.2.0 in .env
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.3.0 get-kit   # new kit files
+# compare .env with the new .env.example; set PORTAL_VERSION=1.3.0 in .env
 sudo ./manage.sh update
 ```
 
@@ -584,7 +801,13 @@ With an e-mail address in `CADDY_TLS`, Caddy gets a free Let's Encrypt certifica
 | Grafana shows "Bad gateway" | `sudo ./manage.sh monitoring on` (it was off), then `sudo ./manage.sh logs grafana` |
 | Browser warns about the certificate | See [Certificates](#certificates) |
 | The portal is slow for everyone | `sudo ./manage.sh status` (memory, disk); `docker stats` shows which container is busy |
-| Changed `.env` but nothing happened | `sudo ./manage.sh restart` |
+| `module: command not found` in a batch script | Start the script with `#!/bin/bash` (not `sh`): `module` comes with bash |
+| A module is missing for people | `sudo ./manage.sh software` lists what they see; module files must be in `/software/modulefiles/<name>/<version>.lua` (or Tcl) and readable |
+| "Containers (Apptainer) are not available" | `sudo ./manage.sh status` says why. Off: `containers on`. On but refused: see [Containers](#containers-apptainer) (Ubuntu 24.04) |
+| The Jupyter AI chat answers with an error | Check `CAMPUS_AI_URL` (Campus AI needs `/api` at the end, vLLM/Ollama `/v1`), the key and the exact model name; test with the `curl` line in [AI assistant](#ai-assistant-in-jupyterlab-campus-ai) from a portal terminal |
+| No chat panel in JupyterLab | `CAMPUS_AI_URL` is empty, or the session started before `setup`: start a new session |
+| `/register` says requests are not open | `SELF_REGISTRATION=on` in `.env`, then `sudo ./manage.sh setup` |
+| Changed `.env` but nothing happened | `sudo ./manage.sh setup` (or `restart` for the settings marked so in [All settings](#all-settings)) |
 
 ## Security notes
 
@@ -596,6 +819,9 @@ With an e-mail address in `CADDY_TLS`, Caddy gets a free Let's Encrypt certifica
 * The terminal reaches the compute node with a per-person SSH key made when the account is created; password
   login is switched off.
 * Sessions (JupyterLab, VS Code, RStudio) are protected by a one-time password and reached only through the portal.
+* Apptainer is off by default; switching it on relaxes Docker's protections for the compute node only (see
+  [Containers](#containers-apptainer)). The Campus AI key is readable by portal users: use a dedicated account.
+* The account request page runs as an unprivileged user without access to accounts, passwords or settings.
 * `.env`, `out/` and `backups/` contain secrets: they are readable by root only. Delete slip files after use.
 * Report security problems privately (see `SECURITY.md`).
 

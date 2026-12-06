@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Research Computing Portal: "Request an account" page (https://<PORTAL_HOST>/register, through Caddy).
+
+Runs on the controller as the unprivileged user rpreg, with only the settings it needs (no passwords). It can
+only write request files into /accounts/requests/; administrators approve or reject them with
+./manage.sh requests, which creates the account (rp, as root) and e-mails the person.
+"""
+import html, json, os, re, secrets, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+DIR = "/accounts/requests"
+TEMPLATES = "/dex/web/templates"
+MAX_PENDING = 200          # beyond this, new requests are refused (protects the disk and the administrators)
+PER_ADDRESS_PER_HOUR = 5
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$")
+
+
+def env(name, default=""):
+    return os.environ.get(name, default).strip()
+
+
+ENABLED = env("SELF_REGISTRATION", "off").lower() == "on"
+ROLES = [r for r in (x.strip() for x in env("SELF_REGISTRATION_ROLES", "student,staff").split(",")) if r in ("student", "staff")]
+ROLES = ROLES or ["student"]
+DOMAIN = env("ACCOUNT_EMAIL_DOMAIN", "university.ac.ug")
+HOST = env("PORTAL_HOST")
+MAIL = bool(env("SMTP_HOST"))
+SUPPORT = env("SUPPORT_CONTACT", "the ICT help desk")
+recent = {}                # address -> [times], for the hourly limit
+
+
+def username_for(ident):
+    """Same rule as rp and rp-user-map: 2024-B021-10123 -> u2024-b021-10123."""
+    u = re.sub(r"[^a-z0-9._-]", "-", ident.strip().lower())
+    return ("u" + u if u[:1].isdigit() else u)[:32]
+
+
+def existing_usernames():
+    try:
+        with open("/accounts/passwd") as f:
+            return {line.split(":", 1)[0] for line in f if ":" in line}
+    except FileNotFoundError:
+        return set()
+
+
+def pending():
+    out = []
+    for n in os.listdir(DIR):
+        if n.endswith(".json"):
+            try:
+                with open(os.path.join(DIR, n)) as f:
+                    out.append(json.load(f))
+            except (OSError, ValueError):
+                pass
+    return out
+
+
+def page_frame():
+    """The sign-in page's split layout (written by rp setup into /dex/web), so both pages look the same."""
+    try:
+        head = open(os.path.join(TEMPLATES, "header.html")).read()
+        foot = open(os.path.join(TEMPLATES, "footer.html")).read()
+    except OSError:
+        head = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in</title>'
+                '<meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><main>')
+        foot = "</main></body></html>"
+    head = re.sub(r'\{\{\s*url \.ReqPath "([^"]+)"\s*\}\}', r"/dex/\1", head)
+    logo = "/public/rp-logo.png" if os.path.exists("/campus-branding/logo.png") else "/public/rp-logo.svg"
+    head = re.sub(r"\{\{\s*url \.ReqPath logo\s*\}\}", logo, head)   # the university's logo, as on the sign-in page
+    head = head.replace("<title>Sign in ·", "<title>Request an account ·")
+    return re.sub(r"\{\{[^}]*\}\}", "", head), re.sub(r"\{\{[^}]*\}\}", "", foot)
+
+
+CSS = """<style>
+.rp-card .rp-plain { padding: 0 14px; }
+.rp-card textarea.rp-plain { height: 88px; padding: 10px 14px; resize: vertical; line-height: 1.45; font: inherit; font-size: 15px; }
+.rp-roles { display: flex; gap: 10px; }
+.rp-roles label { flex: 1; display: flex; align-items: center; gap: 8px; border: 1px solid #dfe5ec; border-radius: 12px;
+  padding: 12px 14px; cursor: pointer; font-size: 14.5px; background: #f7f9fb; }
+.rp-roles input { accent-color: currentColor; }
+.rp-roles label:has(input:checked) { border-color: currentColor; background: #fff; box-shadow: 0 0 0 3px rgba(0,0,0,.04); }
+.rp-hint { color: #6a7584; font-size: 12.5px; margin: 6px 0 0; }
+.rp-hint b { color: #2a3440; }
+.rp-consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: #3a4552; margin: 4px 0 6px; }
+.rp-consent input { margin-top: 3px; }
+.rp-hp { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
+.rp-done { font-size: 15px; line-height: 1.55; color: #2a3440; }
+.rp-done code { background: #f2f5f8; padding: 2px 6px; border-radius: 6px; }
+</style>"""
+
+
+def esc(v):
+    return html.escape(v or "", quote=True)
+
+
+def form_page(values=None, error=""):
+    v = values or {}
+    role = v.get("role") or ROLES[0]
+    roles = "".join(
+        f'<label><input type="radio" name="role" value="{r}"{" checked" if r == role else ""}> '
+        f'{"Student" if r == "student" else "Staff member"}</label>' for r in ROLES)
+    err = f'<div class="dex-error-box" role="alert">{esc(error)}</div>' if error else ""
+    after = ("You get an e-mail at this address with your password once an administrator approves the request."
+             if MAIL else f"Once an administrator approves the request, collect your account slip from {esc(SUPPORT)}.")
+    return f"""
+<div class="theme-panel rp-card">
+  <h2 class="theme-heading">Request an account</h2>
+  <p class="rp-lead">For students and staff of the university. An administrator checks each request.</p>
+  {err}
+  <form method="post" action="/register" novalidate>
+    <div class="theme-form-row">
+      <div class="theme-form-label">I am a</div>
+      <div class="rp-roles">{roles}</div>
+    </div>
+    <div class="theme-form-row">
+      <div class="theme-form-label"><label for="ident" id="ident-label">Student ID or staff username</label></div>
+      <input id="ident" name="ident" class="theme-form-input rp-plain" required maxlength="40" autocomplete="off"
+             spellcheck="false" placeholder="2024-B021-10123" value="{esc(v.get('ident'))}">
+      <p class="rp-hint">Your sign-in address will be <b id="addr">{esc((v.get('ident') or 'ID').lower())}@{esc(DOMAIN)}</b>. {after}</p>
+    </div>
+    <div class="theme-form-row">
+      <div class="theme-form-label"><label for="name">Full name</label></div>
+      <input id="name" name="name" class="theme-form-input rp-plain" required maxlength="80" autocomplete="name"
+             value="{esc(v.get('name'))}">
+    </div>
+    <div class="theme-form-row">
+      <div class="theme-form-label"><label for="dept">Faculty, department or course</label></div>
+      <input id="dept" name="dept" class="theme-form-input rp-plain" required maxlength="120"
+             placeholder="e.g. Faculty of Agriculture, BSc Agriculture year 3" value="{esc(v.get('dept'))}">
+    </div>
+    <div class="theme-form-row">
+      <div class="theme-form-label"><label for="reason">What will you use it for?</label></div>
+      <textarea id="reason" name="reason" class="theme-form-input rp-plain" maxlength="600"
+                placeholder="Course unit and lecturer, or your research project">{esc(v.get('reason'))}</textarea>
+    </div>
+    <div class="rp-hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <label class="rp-consent"><input type="checkbox" name="consent" value="yes" required{" checked" if v.get("consent") else ""}>
+      <span>I will use the research computer for my studies or research, under the university's ICT rules.</span></label>
+    <button type="submit" class="dex-btn theme-btn--primary">Send request</button>
+  </form>
+  <div class="theme-link-back"><a class="rp-link" href="/">← Back to sign in</a></div>
+  <p class="rp-help">Questions? Contact {esc(SUPPORT)}.</p>
+</div>
+<script>
+  (function () {{
+    var i = document.getElementById('ident'), a = document.getElementById('addr'), d = {json.dumps('@' + DOMAIN)};
+    i.oninput = function () {{ a.textContent = (i.value.trim() || 'ID').toLowerCase() + d; }};
+  }})();
+</script>"""
+
+
+def message_page(title, body):
+    return f"""
+<div class="theme-panel rp-card">
+  <h2 class="theme-heading">{esc(title)}</h2>
+  <div class="rp-done">{body}</div>
+  <div class="theme-link-back"><a class="rp-link" href="/">← Back to sign in</a></div>
+</div>"""
+
+
+def validate(f):
+    role = f.get("role", "")
+    ident = f.get("ident", "").strip()
+    name = " ".join(f.get("name", "").split())
+    dept = " ".join(f.get("dept", "").split())
+    reason = f.get("reason", "").strip()
+    if role not in ROLES:
+        return None, "Choose student or staff member."
+    if not ID_RE.match(ident):
+        return None, "Your ID may contain only letters, digits, dot, dash and underscore, as on your university card."
+    if "@" in ident:
+        return None, "Type only your ID or username, without @" + DOMAIN + "."
+    if not (2 <= len(name) <= 80) or re.search(r"[<>\x00-\x1f]", name):
+        return None, "Type your full name."
+    if not (2 <= len(dept) <= 120) or re.search(r"[<>\x00-\x1f]", dept):
+        return None, "Type your faculty, department or course."
+    if len(reason) > 600 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", reason):
+        return None, "The description is too long (at most 600 characters)."
+    if f.get("consent") != "yes":
+        return None, "Please confirm that you will follow the university's ICT rules."
+    return {"role": role, "ident": ident, "name": name, "dept": dept, "reason": reason}, ""
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "rp-register"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):     # one short line per request in "docker compose logs controller"
+        sys.stderr.write("register: %s %s\n" % (self.client(), fmt % args))
+
+    def client(self):
+        return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+
+    def send(self, status, body):
+        head, foot = page_frame()
+        data = (head.replace("</head>", CSS + "</head>", 1) + body + foot).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def closed(self):
+        self.send(404, message_page("Account requests are not open",
+                                    f"New accounts are made by the ICT team. Contact {esc(SUPPORT)}."))
+
+    def do_GET(self):
+        if self.path.split("?")[0].rstrip("/") not in ("/register", ""):
+            return self.send(404, message_page("Not found", "This page does not exist."))
+        if not ENABLED:
+            return self.closed()
+        self.send(200, form_page())
+
+    def do_POST(self):
+        if not ENABLED:
+            return self.closed()
+        origin = self.headers.get("Origin")
+        if origin and HOST and origin.rstrip("/") != f"https://{HOST}":
+            return self.send(403, message_page("Request refused", "Please use the form on this site."))
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 8192:
+            return self.send(413, message_page("Too long", "The form was too long."))
+        f = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode("utf-8", "replace")).items()}
+        if f.get("website"):                       # the hidden field only robots fill in
+            return self.send(200, message_page("Thank you", "Your request was received."))
+        req, error = validate(f)
+        if error:
+            return self.send(400, form_page(f, error))
+        now = time.time()
+        addr = self.client()
+        times = [t for t in recent.get(addr, []) if now - t < 3600]
+        if len(times) >= PER_ADDRESS_PER_HOUR:
+            return self.send(429, message_page("Please wait", "Too many requests from your network. Try again in an hour."))
+        user = username_for(req["ident"])
+        if user in existing_usernames():
+            return self.send(409, message_page("You already have an account",
+                f"Sign in as <code>{esc(req['ident'].lower())}@{esc(DOMAIN)}</code>. Forgotten your password? "
+                f"Contact {esc(SUPPORT)}."))
+        waiting = pending()
+        if any(p.get("username") == user for p in waiting):
+            return self.send(409, message_page("Request already received",
+                "A request for this ID is waiting for an administrator. You do not need to send another one."))
+        if len(waiting) >= MAX_PENDING:
+            return self.send(503, message_page("Requests are paused",
+                f"Many requests are waiting. Please try again later or contact {esc(SUPPORT)}."))
+        rid = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(6))
+        req.update(id=rid, username=user, email=f"{req['ident'].lower()}@{DOMAIN}", address=addr,
+                   time=time.strftime("%Y-%m-%d %H:%M"))
+        tmp = os.path.join(DIR, f".{rid}.tmp")
+        with open(tmp, "w") as out:
+            json.dump(req, out)
+        os.replace(tmp, os.path.join(DIR, f"{rid}.json"))
+        recent[addr] = times + [now]
+        then = (f"You will get an e-mail at <code>{esc(req['email'])}</code> when it is approved."
+                if MAIL else f"When it is approved, collect your account slip from {esc(SUPPORT)}.")
+        self.send(200, message_page("Request sent",
+            f"<p>Thank you, {esc(req['name'])}. An administrator will check your request (reference "
+            f"<code>{rid}</code>).</p><p>{then}</p>"))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.makedirs(DIR, exist_ok=True)
+    print(f"register: account requests {'open' if ENABLED else 'closed'} (roles: {', '.join(ROLES)})", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()

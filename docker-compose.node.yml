@@ -7,7 +7,7 @@ name: research-portal-node
 
 services:
   node:
-    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.2.0}
+    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.3.0}
     restart: unless-stopped
     command: ["node"]
     hostname: ${NODE_NAME:?set NODE_NAME in node.env}
@@ -26,10 +26,12 @@ services:
       - ${HOME_PATH:?set HOME_PATH in node.env}:/home
       - ${PROJECTS_PATH:?set PROJECTS_PATH in node.env}:/projects
       - ${SCRATCH_DIR:-scratch}:/scratch
+      - ${SOFTWARE_PATH:-software}:/software
       - node-spool:/var/spool/slurmd
       - node-keys:/etc/ssh/rp-keys
 
 volumes:
   scratch:
+  software:
   node-spool:
   node-keys:

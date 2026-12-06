@@ -136,6 +136,10 @@ $pinned_rstudio
   - sys/myjobs
 show_all_apps_link: true
 custom_css_files: ["rp.css"]
+# Files: each person's own cloud drives (Google Drive, OneDrive ...) connected with rclone (rp-connect-drive)
+remote_files_enabled: true
+# Clusters → Module Browser: the software modules, from the list the compute node writes (rp-node, every 10 minutes)
+module_file_dir: /software/.rp-modules
 dashboard_layout:
   rows:
     - columns:

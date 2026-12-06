@@ -47,3 +47,31 @@ body { background: #f6f8fb; }
 /* ---- top menu: icons only (with tooltips) until there is room for the labels on one line ---- */
 .navbar .nav-link { white-space: nowrap; }
 @media (min-width: 1400px) and (max-width: 1799.98px) { .navbar .nav-link .d-xxl-inline { display: none !important; } }
+
+/* ---- Administration page 1.3: status line, requests, settings ---- */
+.rp-admin .card-header { font-weight: 600; padding: .7rem 1rem; }
+.rp-admin code, .rp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; color: #2a3440; background: none; padding: 0; }
+.rp-notes { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp-note { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: #4a5562; background: #fff;
+  border: 1px solid #e3e8ee; border-radius: 99px; padding: 4px 12px 4px 10px; cursor: default; }
+.rp-dot { width: 8px; height: 8px; border-radius: 50%; background: #8a94a1; display: inline-block; }
+.rp-dot--on { background: #1f9d55; }
+.rp-dot--off { background: #d99a06; }
+.rp-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; background: rgba(0,0,0,.05); padding: 1px 6px; border-radius: 5px; }
+.rp-requests { border-color: #c9d7ea !important; }
+.rp-requests .card-header { background: #f7faff; }
+.rp-req { padding: .85rem 1rem; }
+.rp-req__reason { color: #3a4552; }
+.rp-req--done { background: #fbfcfd; }
+.rp-req .btn-sm { min-width: 78px; }
+.rp-secret { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; background: #f2f5f8;
+  border: 1px solid #e3e8ee; border-radius: 6px; padding: 1px 8px; user-select: all; }
+.rp-set__group { font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: #8a94a1; font-weight: 600; margin: 10px 0 4px; }
+.rp-set { display: grid; grid-template-columns: 9.5rem 1fr; gap: 4px 12px; margin: 0 0 6px; font-size: 14px; }
+.rp-set dt { font-weight: 500; color: #5a6573; }
+.rp-set dd { margin: 0; color: #16202b; }
+
+/* All Apps: Open OnDemand draws Files as a blue split button; make it look like the other entries */
+#all-apps-table .btn-group > .btn { background: none; border: 0; color: var(--bs-link-color, #0d6efd); padding: 0; box-shadow: none; }
+#all-apps-table .btn-group > .btn:hover { text-decoration: underline; }
+#all-apps-table .btn-group > .dropdown-toggle-split { padding: 0 6px; color: #8a94a1; }

@@ -1,0 +1,5 @@
+---
+name: "Many runs (job array)"
+notes: "Runs the same script 10 times with a different number in SLURM_ARRAY_TASK_ID (1-10): one input file, parameter or seed per run. Change --array to the number of runs."
+script: job.sh
+host: campus

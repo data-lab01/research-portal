@@ -1,0 +1,8 @@
+---
+name: "Stata"
+category: "Interactive Apps"
+subcategory: "Science"
+role: "batch_connect"
+icon: "fa://chart-bar"
+description: |
+  Statistics and data analysis. Opens a Linux desktop in your browser with Stata already started. Uses the university's licence.

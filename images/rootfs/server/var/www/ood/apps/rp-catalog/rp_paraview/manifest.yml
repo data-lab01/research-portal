@@ -1,0 +1,9 @@
+---
+name: "ParaView"
+category: "Interactive Apps"
+subcategory: "Science"
+role: "batch_connect"
+icon: "fa://cube"
+description: |
+  3D and large-data scientific visualisation. Opens a Linux desktop in your browser with ParaView already started. Shown because the ICT team installed it
+  (./manage.sh software add paraview).

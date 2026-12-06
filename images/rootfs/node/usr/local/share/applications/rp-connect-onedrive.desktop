@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Connect OneDrive
+Comment=Show your own OneDrive in the portal's Files app and use it in jobs
+Exec=rp-connect-drive onedrive
+Icon=folder-remote
+Terminal=true
+Categories=Network;

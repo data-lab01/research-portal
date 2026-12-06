@@ -1,7 +1,7 @@
 # Researcher guide
 
-For staff and postgraduate researchers who run longer or larger calculations: batch jobs, projects, GPUs and
-software environments. The interactive apps work as in the [student guide](STUDENT-GUIDE.md).
+For staff and postgraduate researchers who run longer or larger calculations: batch jobs, projects, GPUs, software
+modules, containers and the AI assistant. The interactive apps work as in the [student guide](STUDENT-GUIDE.md).
 
 ## The computer
 
@@ -49,8 +49,9 @@ smaller, accurate requests start sooner. To get e-mails elsewhere or also at the
 `#SBATCH --mail-user=you@example.org` or `#SBATCH --mail-type=BEGIN,END,FAIL`. To stop them, create an empty file:
 `touch ~/.no-job-emails`.
 
-Submit with the **Job Composer** on the dashboard (Jobs → Job Composer → New Job → From Default Template; edit the
-script; Submit). **Active Jobs** shows all jobs.
+Submit with the **Job Composer** on the dashboard: Jobs → Job Composer → New Job → **From Template**, pick one
+(Python script, R script, many runs as a job array, container, GPU job, Octave/MATLAB-style script), edit the
+script and the example file, then Submit. **Active Jobs** shows all jobs.
 
 Tips:
 
@@ -76,9 +77,20 @@ A project (ask the ICT team: name, title, owner, members) gives you:
 ## Programs with windows
 
 The **Desktop** app gives you a Linux desktop (Xfce) in the browser, running on a compute server, for software
-that has a graphical interface: QGIS, a GUI for a model, viewing images, a file manager. Start it like the other
-apps; **Launch Desktop** opens it in a new tab. Start your program from **Applications** or from the terminal on
+that has a graphical interface. Always there: **LibreOffice**, **Inkscape** and **GIMP** (figures, posters), a PDF
+viewer, Firefox and a file manager. Added by the ICT team on request: **QGIS** (GIS), **GNU Octave**
+(MATLAB-compatible), **ParaView** (3D and large-data visualisation) and **gnuplot**; each then has its own button
+on the dashboard that opens the desktop with the program started, and a module (`module load qgis`) for batch jobs.
+Other programs: as modules (`module avail`) or containers. Ask for enough cores and memory in the form: ParaView and QGIS on big data like
+4 cores and 16 GB. Start it like the other apps; **Launch Desktop** opens it in a new tab. Start your program from **Applications** or from the terminal on
 the desktop. The noVNC side panel (the arrow on the left) has full-screen, clipboard and quality settings.
+
+### Printing
+
+There are no printers on the research computer: export a PDF (LibreOffice: File > Export as PDF; Firefox:
+Print > Save to PDF; R Markdown, Quarto or LaTeX output), download it with **Files** and print it from your own
+computer or the campus print service. Batch jobs can write PDFs directly (matplotlib `savefig("fig.pdf")`, R
+`pdf()`).
 
 ## GPUs
 
@@ -90,6 +102,62 @@ If the computer has GPUs, the session forms show a GPU choice, and batch jobs as
 
 `nvidia-smi` inside the job shows the GPU you were given. GPU frameworks are best installed in your own
 environment (next section); `pip install torch` picks a CUDA build that matches the driver for most systems.
+
+## Software modules
+
+Software the ICT team installed for everyone is in **modules**:
+
+```bash
+module avail                 # what is installed
+module load samtools/1.21    # use it; "module load samtools" picks the default version
+module list                  # loaded now
+module purge                 # unload everything
+```
+
+In a batch script, load modules after the `#SBATCH` lines (the script must start with `#!/bin/bash`):
+
+```bash
+#!/bin/bash
+#SBATCH --job-name=align --partition=batch --cpus-per-task=8 --mem=16G --time=06:00:00
+module load bwa samtools
+bwa mem -t "$SLURM_CPUS_PER_TASK" ref.fa reads.fq | samtools sort -o aligned.bam
+```
+
+Need something that is not there? Ask the ICT team: most research packages can be added in an afternoon. A lab can
+also keep its own modules in its project folder: `module use /projects/<name>/modulefiles`.
+
+## Containers (Apptainer)
+
+If your ICT team switched containers on, run published container images without installing anything, as
+yourself (no root):
+
+```bash
+apptainer exec docker://rocker/tidyverse:4.4 Rscript analysis.R            # straight from Docker Hub
+apptainer pull blast.sif docker://ncbi/blast:2.16.0                        # keep a copy
+apptainer exec blast.sif blastn -query q.fa -db nt -out hits.txt
+apptainer exec --nv pytorch.sif python train.py                            # with the job's GPU
+```
+
+Your home, project folders and `/scratch` are available inside the container. Downloaded images are cached in
+`/scratch/<you>/.apptainer`. Containers make results reproducible: put the image name and version in your
+methods section. Images built elsewhere (`apptainer build` needs root) can be copied in as `.sif` files.
+
+## AI assistant (Jupyter AI)
+
+If your university connected its Campus AI server, JupyterLab has an AI chat (the speech-bubble icon in the left
+side bar) and the `%%ai` command in notebooks; questions go to the university's own server, not to an outside
+company. Scripts can use it too: `OPENAI_BASE_URL` and `OPENAI_API_KEY` are set in every session and job, so
+
+```python
+from openai import OpenAI
+import os
+reply = OpenAI().chat.completions.create(model=os.environ["CAMPUS_AI_MODEL"],
+                                         messages=[{"role": "user", "content": "Summarise: ..."}])
+print(reply.choices[0].message.content)
+```
+
+works without configuration. Check AI output like any other source, and follow your university's rules on AI in
+research and on personal or confidential data.
 
 ## Your own software environment
 
@@ -104,8 +172,8 @@ pip install ipykernel && python -m ipykernel install --user --name gwas --displa
 
 The last line makes the environment appear as a kernel in JupyterLab. For R, `install.packages()` installs into
 your home folder. For conda users: install Miniforge into your home folder
-(`bash Miniforge3-Linux-$(uname -m).sh -b -p ~/miniforge3`). Software everyone needs can be added to the image by
-the ICT team.
+(`bash Miniforge3-Linux-$(uname -m).sh -b -p ~/miniforge3`). Software everyone needs can be installed as a module
+by the ICT team.
 
 ## Good practice
 

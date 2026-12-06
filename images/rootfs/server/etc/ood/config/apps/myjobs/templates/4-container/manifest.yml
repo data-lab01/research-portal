@@ -1,0 +1,5 @@
+---
+name: "Container (Apptainer)"
+notes: "Runs a program from a container image (Docker Hub, or a .sif file in your folder), when the university switched containers on. Example: R 4.5 from the Rocker project."
+script: job.sh
+host: campus

@@ -1,0 +1,9 @@
+---
+name: "GNU Octave"
+category: "Interactive Apps"
+subcategory: "Science"
+role: "batch_connect"
+icon: "fa://square-root-alt"
+description: |
+  Numerical computing, compatible with most MATLAB code. Opens a Linux desktop in your browser with GNU Octave already started. Shown because the ICT team installed it
+  (./manage.sh software add octave).

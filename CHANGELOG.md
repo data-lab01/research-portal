@@ -3,6 +3,56 @@
 All notable changes are listed here. Versions follow [semantic versioning](https://semver.org): an update within
 the same major version keeps your `.env`, accounts and files working.
 
+## 1.3.0 (2026-12)
+
+### Added
+
+* **Software modules (Lmod).** `module avail` / `module load` in terminals, sessions and batch jobs, with the
+  built-in Python and R as modules. Software in `/software` (a shared volume, or `SOFTWARE_PATH` with more
+  compute servers) is seen by every server. The **Module Browser** (Clusters menu) lists it.
+* **Programs on demand**: `./manage.sh software add qgis` (also `octave`, `paraview`, `gnuplot`) installs a
+  program from conda-forge into `/software` with a module, a Desktop menu entry and its own tile on the dashboard
+  that opens the desktop with the program started. Tiles appear and disappear at once. `software catalogue`
+  lists what can be added; `software remove` takes it away.
+* **MATLAB, Stata and SPSS tiles** for universities with a licence: install the program under `/software`, then
+  `./manage.sh software link matlab /software/matlab/R2025b/bin/matlab`.
+* **Spack** for building software into `/software`: `./manage.sh software spack install <package>`, with clean
+  module names (`zlib/1.3.2`).
+* **Apptainer containers** in sessions and jobs (`apptainer exec docker://...`), optional:
+  `./manage.sh containers on` (read "Containers" in the administrator guide first).
+* **AI assistant in JupyterLab**: Jupyter AI's chat (Jupyternaut) and `%%ai` cells connected to the university's
+  own OpenAI-compatible server (Campus AI, vLLM, Ollama) with `CAMPUS_AI_URL`, `CAMPUS_AI_KEY`, `CAMPUS_AI_MODEL`.
+  Switched off when no address is set.
+* **Account requests**: with `SELF_REGISTRATION=on` the sign-in page links to a "Request an account" page.
+  Administrators approve or reject each request with buttons on the Administration page (or
+  `./manage.sh requests`); the password goes by e-mail to the ID's university address, or appears on the page.
+* **Cloud drives in Files**: each person can connect their own Google Drive or OneDrive from the Desktop
+  (Applications > Internet); it then appears in the Files app and works in jobs (`rclone copy gdrive:...`).
+  Optional university client IDs: `GDRIVE_CLIENT_*`, `ONEDRIVE_CLIENT_*`.
+* **Job Composer templates**: Python script, R script, job array, container, GPU job and Octave script, each with a
+  working example.
+* **Files shortcuts** to each project folder the person belongs to and to `/scratch`.
+* **LibreOffice** (from libreoffice.org), **Inkscape** and **GIMP** on the Linux desktop, a PDF and image viewer,
+  and a **LibreOffice** tile that opens it directly.
+* Guides: software, containers, the AI assistant, account requests, cloud drives and printing (as PDF).
+
+### Changed
+
+* The Administration page is redesigned: a quiet status line instead of large warnings on test installs, account
+  requests with Approve and Reject, settings grouped as Limits, Storage and Features, and storage figures that
+  drop removed accounts at once.
+* The All Apps list shows Files like the other entries.
+
+### Upgrading from 1.2
+
+Back up, fetch the new kit (it has new compose files and a `software` volume), set `PORTAL_VERSION=1.3.0` in
+`.env` and copy the new blocks from `.env.example`: "Software and containers" (`SOFTWARE_PATH`, `APPTAINER`),
+"Jupyter AI with Campus AI", "Cloud drives in Files" and "Account requests". Everything new is off or empty by
+default except modules, the catalogue commands, LibreOffice and cloud drives. Then `sudo ./manage.sh update`.
+With extra compute servers, run `./manage.sh node kit nodeN` again and recreate them with the new kit, and set
+`SOFTWARE_PATH` to a shared folder so they see the same `/software`. Containers stay off until you run
+`./manage.sh containers on`.
+
 ## 1.2.0 (2026-12)
 
 ### Added

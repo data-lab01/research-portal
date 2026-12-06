@@ -1,0 +1,26 @@
+#!/opt/jupyter/bin/python
+"""Research Computing Portal: at the start of a JupyterLab session, give the person's Jupyter AI settings the
+campus model when they have none. Jupyter AI copies the administrator's default only into a new settings file, so
+people who used JupyterLab before Campus AI was switched on (or before the model changed) would otherwise see
+"No chat model is configured". A model the person chose themselves is kept."""
+import json
+import os
+
+model = os.environ.get("CAMPUS_AI_MODEL", "").strip()
+base = os.environ.get("OPENAI_BASE_URL", "").strip()
+path = os.path.expanduser("~/.local/share/jupyter/jupyter_ai/config.json")
+if model and base and os.path.isfile(path):
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+        mid = f"openai/{model}"
+        if not cfg.get("model_provider_id") or cfg.get("rp_campus_model") == cfg.get("model_provider_id") != mid:
+            cfg["model_provider_id"] = mid
+            cfg["rp_campus_model"] = mid          # remembers that the portal set it, so a new campus model follows
+            cfg.setdefault("fields", {})[mid] = {"api_base": base}
+            tmp = path + ".rp-new"
+            with open(tmp, "w") as f:
+                json.dump(cfg, f, indent=4)
+            os.replace(tmp, path)
+    except (OSError, ValueError):
+        pass
