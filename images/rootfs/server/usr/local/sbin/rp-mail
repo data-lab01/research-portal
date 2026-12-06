@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Research Computing Portal: Slurm's MailProg. Sends job e-mails through the university's SMTP server.
+
+Slurm runs:  rp-mail -s "<subject>" <recipient>   (as SlurmUser, with SLURM_JOB_* variables)
+For finished jobs the message explains what the job used compared with what it asked for, with advice for next
+time (the "efficiency report"). Settings come from /etc/rp/mail.conf, written by the controller from .env.
+"""
+import datetime, json, math, os, re, smtplib, subprocess, sys, time
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
+
+CONF = "/etc/rp/mail.conf"
+EMAILS = "/accounts/emails"
+LOG = "/var/log/slurm/mail.log"
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {msg}\n")
+    except OSError:
+        pass
+
+
+def conf():
+    c = {}
+    try:
+        with open(CONF) as f:
+            for line in f:
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.rstrip("\n").split("=", 1)
+                    c[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return c
+
+
+def recipient_address(recipient, user):
+    """An explicit --mail-user address is used as is; otherwise the account's sign-in e-mail."""
+    if "@" in recipient:
+        return recipient
+    try:
+        with open(EMAILS) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) == 2 and parts[0] in (recipient, user):
+                    return parts[1]
+    except OSError:
+        pass
+    return ""
+
+
+# ------------------------------------------------------------------ job facts
+def seconds(t):
+    """Slurm durations: [D-]HH:MM:SS[.mmm] or MM:SS[.mmm]."""
+    if not t or t in ("UNLIMITED", "Partition_Limit", "INVALID"):
+        return 0
+    days = 0
+    if "-" in t:
+        d, t = t.split("-", 1)
+        days = int(d)
+    parts = [float(p) for p in t.split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    h, m, s = parts
+    return int(days * 86400 + h * 3600 + m * 60 + s)
+
+
+def mebibytes(v):
+    """Slurm sizes like 1234K, 2.5G, 4000M -> MiB."""
+    if not v:
+        return 0.0
+    m = re.match(r"^([\d.]+)([KMGTP]?)", v)
+    if not m:
+        return 0.0
+    n, unit = float(m.group(1)), m.group(2)
+    return n * {"": 1 / 1048576, "K": 1 / 1024, "M": 1, "G": 1024, "T": 1048576, "P": 1073741824}[unit]
+
+
+def duration(s):
+    s = int(s)
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m, s = divmod(s, 60)
+    return (f"{d}-" if d else "") + f"{h:d}:{m:02d}:{s:02d}"
+
+
+def size(mib):
+    return f"{mib / 1024:.1f} GB" if mib >= 1024 else f"{mib:.0f} MB"
+
+
+def job_facts(job_id):
+    fields = "JobID,JobName,User,Account,Partition,State,ExitCode,Elapsed,Timelimit,AllocCPUS,TotalCPU,ReqMem,MaxRSS,AllocTRES,NodeList"
+    out = subprocess.run(["sacct", "-j", str(job_id), "-n", "-P", "-o", fields], capture_output=True, text=True).stdout
+    rows = [dict(zip(fields.split(","), line.split("|"))) for line in out.splitlines() if line.strip()]
+    if not rows:
+        return None
+    job = next((r for r in rows if r["JobID"] == str(job_id)), rows[0])
+    job["MaxRSS_MiB"] = max((mebibytes(r.get("MaxRSS", "")) for r in rows), default=0.0)
+    job["TotalCPU_s"] = seconds(job.get("TotalCPU", ""))
+    job["Elapsed_s"] = seconds(job.get("Elapsed", ""))
+    job["Timelimit_s"] = seconds(job.get("Timelimit", ""))
+    job["CPUs"] = int(job.get("AllocCPUS") or 0)
+    req = job.get("ReqMem", "")
+    mem = mebibytes(req.rstrip("nc"))
+    if req.endswith("c"):                   # per CPU (older Slurm notation)
+        mem *= max(job["CPUs"], 1)
+    if not mem:                             # newer Slurm: from the allocated TRES
+        m = re.search(r"mem=([\d.]+[KMGT]?)", job.get("AllocTRES", ""))
+        mem = mebibytes(m.group(1)) if m else 0
+    job["ReqMem_MiB"] = mem
+    job["State"] = job.get("State", "").split()[0]
+    return job
+
+
+def advice(job):
+    """Plain-language observations and suggestions (list of strings)."""
+    tips = []
+    cpus, el, cpu_s = job["CPUs"], job["Elapsed_s"], job["TotalCPU_s"]
+    state = job["State"]
+    if state == "OUT_OF_MEMORY" or (state == "FAILED" and job["ReqMem_MiB"] and
+                                    job["MaxRSS_MiB"] >= 0.95 * job["ReqMem_MiB"]):
+        want = max(job["MaxRSS_MiB"], job["ReqMem_MiB"]) * 1.5
+        tips.append(f"The job ran out of memory. Ask for more next time, for example --mem={math.ceil(want / 1024)}G.")
+    elif state == "FAILED":
+        tips.append(f"The program stopped with an error (exit code {job.get('ExitCode', '?').split(':')[0]}). The reason is "
+                    f"usually in the last lines of the job's output file (slurm-{job['JobID']}.out, unless --output "
+                    "names another file).")
+    if state == "TIMEOUT":
+        tips.append(f"The job reached its time limit ({duration(job['Timelimit_s'])}) and was stopped. Ask for more "
+                    "time with --time, or save intermediate results so a new job can continue where it stopped.")
+    if el >= 120 and cpus > 1:
+        used = cpu_s / el if el else 0
+        eff = used / cpus
+        if eff < 0.5:
+            suggest = max(1, math.ceil(used * 1.25))
+            tips.append(f"You asked for {cpus} CPU cores but the job used about {used:.1f} on average "
+                        f"({eff:.0%}). Ask for {suggest} next time (--cpus-per-task={suggest}), or make sure the "
+                        "program uses the cores (e.g. a threads option set to $SLURM_CPUS_PER_TASK). Smaller "
+                        "requests start sooner and leave room for others.")
+    if el >= 120 and job["ReqMem_MiB"] >= 2048 and job["MaxRSS_MiB"] and state not in ("OUT_OF_MEMORY",):
+        if job["MaxRSS_MiB"] < 0.4 * job["ReqMem_MiB"]:
+            suggest = max(1, math.ceil(job["MaxRSS_MiB"] * 1.3 / 1024))
+            tips.append(f"You asked for {size(job['ReqMem_MiB'])} of memory and the job used at most "
+                        f"{size(job['MaxRSS_MiB'])}. --mem={suggest}G would be enough.")
+    if state == "COMPLETED" and job["Timelimit_s"] > 3 * 3600 and el and el < 0.25 * job["Timelimit_s"]:
+        tips.append(f"The job finished in {duration(el)} of the {duration(job['Timelimit_s'])} it asked for. "
+                    "A shorter --time helps it start sooner when the computer is busy.")
+    if not tips and state == "COMPLETED":
+        tips.append("Well sized: the job used its CPUs and memory sensibly.")
+    return tips
+
+
+# ------------------------------------------------------------------ message
+STATE_TEXT = {"COMPLETED": "finished", "FAILED": "failed", "TIMEOUT": "reached its time limit",
+              "OUT_OF_MEMORY": "ran out of memory", "CANCELLED": "was cancelled", "NODE_FAIL": "stopped (node problem)"}
+
+
+def started(mail_type):
+    """Slurm passes the event as words ("Began", "Ended", "Failed", "Time limit reached" ...)."""
+    return mail_type.strip().lower() in ("began", "begin")
+
+
+def compose(c, job, subject_slurm, mail_type):
+    inst = c.get("INSTITUTION_NAME", "Research Computing")
+    host = c.get("PORTAL_HOST", "")
+    jid, name = job["JobID"], job.get("JobName", "")
+    if started(mail_type):
+        subject = f"Job {jid} ({name}) has started"
+        lines = [f"Your job {jid} ({name}) started on {job.get('NodeList', '')}."]
+        tips = []
+    elif job.get("State"):
+        what = STATE_TEXT.get(job["State"], job["State"].lower())
+        subject = f"Job {jid} ({name}) {what} after {duration(job['Elapsed_s'])}"
+        lines = [f"Your job {jid} ({name}) {what}.", ""]
+        rows = [("State", f"{job['State']} (exit code {job.get('ExitCode', '')})"),
+                ("Run time", f"{duration(job['Elapsed_s'])} of {duration(job['Timelimit_s']) if job['Timelimit_s'] else 'no limit'}"),
+                ("CPU cores", f"{job['CPUs']} reserved, {job['TotalCPU_s'] / job['Elapsed_s']:.1f} used on average" if job["Elapsed_s"] else str(job["CPUs"])),
+                ("Memory", f"{size(job['ReqMem_MiB'])} reserved, {size(job['MaxRSS_MiB'])} used at most" if job["MaxRSS_MiB"] else f"{size(job['ReqMem_MiB'])} reserved"),
+                ("Account", job.get("Account", "")), ("Partition", job.get("Partition", ""))]
+        lines += [f"  {k + ':':11} {v}" for k, v in rows]
+        tips = advice(job)
+        if tips:
+            lines += ["", "Advice for next time:"] + [f"  * {t}" for t in tips]
+    else:
+        subject = subject_slurm
+        lines = [subject_slurm]
+        tips = []
+    footer = [f"", f"Output files are in the folder you submitted the job from. Your jobs: https://{host}/pun/sys/dashboard/activejobs" if host else "",
+              f"-- Research Computing, {inst}",
+              "You get these e-mails for batch jobs. To stop them, create an empty file ~/.no-job-emails in your home folder."]
+    text = "\n".join(lines + footer)
+    return subject, text
+
+
+def send(c, to, subject, text):
+    msg = EmailMessage()
+    sender = c.get("SMTP_FROM") or f"noreply@{c.get('ACCOUNT_EMAIL_DOMAIN', 'localhost')}"
+    msg["From"] = sender if "<" in sender else formataddr(("Research Computing", sender))
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Message-ID"] = make_msgid(domain=c.get("PORTAL_HOST") or None)
+    msg.set_content(text)
+    host, port = c.get("SMTP_HOST"), int(c.get("SMTP_PORT") or 587)
+    security = (c.get("SMTP_SECURITY") or "starttls").lower()
+    cls = smtplib.SMTP_SSL if security == "ssl" else smtplib.SMTP     # "none": plain, for a campus relay
+    with cls(host, port, timeout=30) as s:
+        if security == "starttls":
+            s.starttls()
+        if c.get("SMTP_USER"):
+            s.login(c["SMTP_USER"], c.get("SMTP_PASSWORD", ""))
+        s.send_message(msg)
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--test"] and len(args) == 2:          # manage.sh mail-test <address>
+        c = conf()
+        if not c.get("SMTP_HOST"):
+            sys.exit("SMTP_HOST is empty in .env")
+        send(c, args[1], "Research computer: test e-mail",
+             "This is a test from the Research Computing Portal. Job e-mails will arrive like this one.")
+        return
+    subject_slurm, recipient = "", ""
+    if "-s" in args:
+        i = args.index("-s")
+        subject_slurm = args[i + 1] if i + 1 < len(args) else ""
+        rest = args[:i] + args[i + 2:]
+    else:
+        rest = args
+    recipient = rest[-1] if rest else ""
+    job_id = os.environ.get("SLURM_JOB_ID") or (re.search(r"Job_id=(\d+)", subject_slurm) or [None, ""])[1]
+    user = os.environ.get("SLURM_JOB_USER", recipient)
+    mail_type = os.environ.get("SLURM_JOB_MAIL_TYPE", "")
+    c = conf()
+    to = recipient_address(recipient, user)
+    if not c.get("SMTP_HOST"):
+        log(f"job {job_id}: no SMTP_HOST set, e-mail to {to or recipient} not sent ({subject_slurm})")
+        return
+    if not to:
+        log(f"job {job_id}: no e-mail address for {recipient}")
+        return
+    # Slurm waits for nothing: send from the background, after accounting has the job's final numbers
+    if os.fork():
+        return
+    os.setsid()
+    finished = not started(mail_type)
+    time.sleep(int(c.get("MAIL_DELAY_SECONDS") or 20) if finished else 0)
+    job = job_facts(job_id) if job_id else None
+    if job is None:
+        job = {"JobID": job_id, "JobName": "", "State": "", "Elapsed_s": 0}
+        subject, text = subject_slurm, subject_slurm
+    else:
+        subject, text = compose(c, job, subject_slurm, mail_type)
+    try:
+        send(c, to, subject, text)
+        log(f"job {job_id}: sent '{subject}' to {to}")
+    except Exception as e:                  # never let a mail problem disturb the scheduler
+        log(f"job {job_id}: sending to {to} failed: {e}")
+
+
+if __name__ == "__main__":
+    main()

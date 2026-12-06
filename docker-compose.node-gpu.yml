@@ -1,0 +1,11 @@
+# NVIDIA GPUs on an extra compute server:
+#   sudo docker compose -f docker-compose.node.yml -f docker-compose.node-gpu.yml --env-file node.env up -d
+services:
+  node:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, compute, utility]

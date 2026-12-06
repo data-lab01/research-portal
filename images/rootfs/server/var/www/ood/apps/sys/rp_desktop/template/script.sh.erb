@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Research Computing Portal: Xfce desktop inside the VNC session made by Open OnDemand
+cd "${HOME}"
+export XDG_CONFIG_HOME="${HOME}/.config" XDG_CACHE_HOME="${HOME}/.cache"
+export PATH="/opt/jupyter/bin:${PATH}"
+# no screen locker or power manager inside a remote session
+mkdir -p "${XDG_CONFIG_HOME}/autostart"
+for f in xfce4-screensaver xfce4-power-manager light-locker xscreensaver xfce-polkit polkit-gnome-authentication-agent-1 xfce4-notifyd geoclue-demo-agent tracker-miner-fs-3; do
+  printf '[Desktop Entry]\nHidden=true\n' > "${XDG_CONFIG_HOME}/autostart/${f}.desktop"
+done
+echo "Starting the Xfce desktop on ${host}"
+exec dbus-launch --exit-with-session xfce4-session

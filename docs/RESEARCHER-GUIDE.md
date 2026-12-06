@@ -43,15 +43,21 @@ scancel 1234             # stop a job
 sacct -j 1234 --format=jobid,state,elapsed,maxrss,cputime   # after it ran: time and memory used
 ```
 
-or with the **Job Composer** on the dashboard (Jobs → Job Composer → New Job → From Default Template; edit the
+When the job ends you get an **e-mail** (if the university has switched them on) with the run time, the cores
+and memory you reserved against what the job really used, and advice for next time. Use it to size the next run:
+smaller, accurate requests start sooner. To get e-mails elsewhere or also at the start, add
+`#SBATCH --mail-user=you@example.org` or `#SBATCH --mail-type=BEGIN,END,FAIL`. To stop them, create an empty file:
+`touch ~/.no-job-emails`.
+
+Submit with the **Job Composer** on the dashboard (Jobs → Job Composer → New Job → From Default Template; edit the
 script; Submit). **Active Jobs** shows all jobs.
 
 Tips:
 
 * Use `$SLURM_CPUS_PER_TASK` for the number of threads. The scheduler reserves the cores you ask for but, on this
   system, does not stop a program from using more: please match threads to the request.
-* Memory is enforced: a job using more than `--mem` is stopped. `sacct ... maxrss` tells you what a previous run
-  needed; ask for that plus 20 %.
+* Memory is enforced: a job using more than `--mem` is stopped. The job e-mail (or `sacct ... maxrss`) tells you
+  what a previous run needed; ask for that plus 20–30 %.
 * Shorter time limits start sooner when the computer is busy (the scheduler fits them into gaps).
 * Job arrays run the same script on many inputs: `#SBATCH --array=1-50` and `$SLURM_ARRAY_TASK_ID`.
 * Use `/scratch` for large temporary files (fast, not backed up) and write results to your home or project folder.
@@ -66,6 +72,13 @@ A project (ask the ICT team: name, title, owner, members) gives you:
   account (`--account=<name>`) keeps it separate from your teaching use.
 
 `sshare -u $USER` shows your current standing (FairShare near 1 = high priority).
+
+## Programs with windows
+
+The **Desktop** app gives you a Linux desktop (Xfce) in the browser, running on a compute server, for software
+that has a graphical interface: QGIS, a GUI for a model, viewing images, a file manager. Start it like the other
+apps; **Launch Desktop** opens it in a new tab. Start your program from **Applications** or from the terminal on
+the desktop. The noVNC side panel (the arrow on the left) has full-screen, clipboard and quality settings.
 
 ## GPUs
 

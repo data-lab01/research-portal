@@ -1,0 +1,35 @@
+# Research Computing Portal: an extra compute server (node2, node3 ...).
+# Copy this file, node.env and munge.key to the extra server (./manage.sh node kit nodeN makes the folder), then:
+#   sudo docker compose -f docker-compose.node.yml --env-file node.env up -d
+# The server needs Docker, the same /home, /projects and accounts folders as the main server (NFS or a NAS, see
+# docs/ADMIN-GUIDE.md), and network access to the main server's port 6817; the main server must reach this one.
+name: research-portal-node
+
+services:
+  node:
+    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.1.0}
+    restart: unless-stopped
+    command: ["node"]
+    hostname: ${NODE_NAME:?set NODE_NAME in node.env}
+    # host networking: the scheduler and the portal connect to slurmd and to sessions on this server's own address
+    network_mode: host
+    env_file: node.env
+    extra_hosts:
+      - "controller:${CONTROLLER_ADDRESS:?set CONTROLLER_ADDRESS in node.env}"
+    shm_size: ${NODE_SHM_SIZE:-2gb}
+    ulimits:
+      memlock: -1
+      stack: -1
+    volumes:
+      - ./munge.key:/etc/munge-key/munge.key:ro
+      - ${ACCOUNTS_PATH:?set ACCOUNTS_PATH in node.env}:/accounts:ro
+      - ${HOME_PATH:?set HOME_PATH in node.env}:/home
+      - ${PROJECTS_PATH:?set PROJECTS_PATH in node.env}:/projects
+      - ${SCRATCH_DIR:-scratch}:/scratch
+      - node-spool:/var/spool/slurmd
+      - node-keys:/etc/ssh/rp-keys
+
+volumes:
+  scratch:
+  node-spool:
+  node-keys:

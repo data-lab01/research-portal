@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Research Computing Portal 1.0 -- everyday administration
+#  Research Computing Portal 1.1 -- everyday administration
 #  Packaged by Robert Bakyayita · MIT License
 #  Run from the install folder (default /opt/research-portal):  sudo ./manage.sh <command>
 # =====================================================================
@@ -36,7 +36,13 @@ Research Computing Portal -- manage.sh
   limits                                 Limits per person, partitions and current fair shares
   usage [days]                           CPU hours per account and person (default 30 days)
   jobs                                   Jobs running and waiting
-  node resume                            Put the compute node back in service after a problem
+  node list                              Compute servers
+  node add <nodeN> <address> --cpus N --memory-gb N [--gpus N]
+                                         Add a compute server (node2, node3 ...) and make its set-up folder
+  node kit <nodeN>                       Make the set-up folder again (nodes/<nodeN>: copy it to that server)
+  node remove <nodeN>                    Take a compute server out of the scheduler
+  node resume [nodeN]                    Put a compute server back in service after a problem (default node1)
+  mail-test <e-mail>                     Send a test e-mail with the SMTP settings from .env
   setup                                  Re-apply limits from .env, accounts and the sign-in settings
   sync                                   Make new accounts and passwords active everywhere right away
   logs [service]                         Recent messages (portal, controller, node1, dex, caddy, db)
@@ -96,6 +102,38 @@ cmd_add_users() {
   cmd_sync
 }
 
+# the folder an extra compute server needs: compose files, settings and the scheduler's shared key
+node_kit() {
+  local n=$1 d="nodes/$1" ctl
+  ctl=$(envval CONTROLLER_ADDRESS); [ -n "$ctl" ] || ctl=$(envval PORTAL_HOST)
+  mkdir -p "$d"; chmod 700 "$d"
+  cp docker-compose.node.yml docker-compose.node-gpu.yml "$d/"
+  $DC exec -T controller cat /etc/munge/munge.key > "$d/munge.key"; chmod 600 "$d/munge.key"
+  {
+    echo "# Research Computing Portal: settings for compute server $n"
+    echo "NODE_NAME=$n"
+    echo "# the main server's address, as this compute server reaches it"
+    echo "CONTROLLER_ADDRESS=$ctl"
+    echo "# the same shared folders as the main server (HOME_PATH, PROJECTS_PATH, ACCOUNTS_PATH in its .env)"
+    echo "HOME_PATH=$(envval HOME_PATH)"
+    echo "PROJECTS_PATH=$(envval PROJECTS_PATH)"
+    echo "ACCOUNTS_PATH=$(envval ACCOUNTS_PATH)"
+    echo "SCRATCH_DIR="
+    echo "PORTAL_VERSION=$(envval PORTAL_VERSION)"
+  } > "$d/node.env"
+  ok "Set-up folder for $n: $(pwd)/$d"
+  echo "    It holds the scheduler's key: copy it securely (e.g. scp -r), then delete it here. On $n:"
+  echo "    cd $n && sudo docker compose -f docker-compose.node.yml --env-file node.env up -d"
+  [ -n "$(envval HOME_PATH)" ] || bad "HOME_PATH is empty: extra servers need shared storage (docs/ADMIN-GUIDE.md)"
+  case "$(envval SLURM_BIND)" in ""|127.0.0.1) bad "SLURM_BIND is 127.0.0.1: compute servers cannot reach the scheduler yet" ;; esac
+  return 0
+}
+
+restart_scheduler() {
+  $DC restart controller >/dev/null && ok "Scheduler restarted with the new list of compute servers"
+  for s in portal node1; do running "$s" && $DC exec -T "$s" /usr/local/sbin/rp-sync-accounts || true; done
+}
+
 cmd_backup() {
   need_up
   local dest; dest="backups/$(date +%Y-%m-%d_%H%M)"; mkdir -p "$dest"; chmod 700 backups "$dest"
@@ -142,9 +180,16 @@ case "${1:-}" in
   usage) need_up; rp usage --days "${2:-30}" ;;
   jobs) need_up; $DC exec -T controller squeue -o '%.8i %.12P %.28j %.18u %.9T %.10M %.10l %R' ;;
   node) need_up; case "${2:-}" in
-      resume) $DC exec -T controller scontrol update nodename=node1 state=resume && ok "node1 is back in service" ;;
-      *) echo "Usage: ./manage.sh node resume"; exit 1 ;;
+      list) rp node list; echo; $DC exec -T controller sinfo -N -o '%.8N %.12P %.6t %.5c %.8m %E' ;;
+      add) shift 2; rp node add "$@" && node_kit "$1" && restart_scheduler ;;
+      kit) node_kit "${3:?Usage: ./manage.sh node kit nodeN}" ;;
+      remove) rp node remove "${3:?Usage: ./manage.sh node remove nodeN}" && restart_scheduler ;;
+      resume) n=${3:-node1}; $DC exec -T controller scontrol update nodename="$n" state=resume && ok "$n is back in service" ;;
+      *) echo "Usage: ./manage.sh node list | add | kit | remove | resume"; exit 1 ;;
     esac ;;
+  mail-test) need_up; to=${2:?Usage: ./manage.sh mail-test <e-mail>}
+    if $DC exec -T controller /usr/local/sbin/rp-mail --test "$to"; then ok "Test e-mail sent to $to"
+    else bad "Sending failed: check SMTP_* in .env, then ./manage.sh restart"; exit 1; fi ;;
   setup) need_up; rp setup; cmd_sync ;;
   sync) need_up; cmd_sync ;;
   logs) if [ -n "${2:-}" ]; then $DC logs --tail 60 "$2"; else $DC logs --tail 20; fi ;;

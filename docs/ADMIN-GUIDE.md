@@ -39,7 +39,7 @@ The size of the compute node is taken from the server automatically (all CPUs; m
 
 ```bash
 sudo mkdir -p /opt/research-portal
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.0.0 get-kit
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.1.0 get-kit
 cd /opt/research-portal
 sudo bash install.sh
 ```
@@ -195,7 +195,55 @@ The session forms then offer a GPU choice, and batch jobs ask with `#SBATCH --gr
 `STAFF_MAX_GPUS` cap GPUs per person. Python packages with GPU support (PyTorch, TensorFlow) are installed by
 researchers in their own environments (see the researcher guide) or added to the node image (see
 [CUSTOMISING.md](CUSTOMISING.md)). GPU support is configured the standard Slurm way but has not yet been tested on
-real GPUs for version 1.0.
+real GPUs.
+
+## Job e-mails
+
+When a batch job ends, fails or reaches its time limit, its owner gets an e-mail like this:
+
+```text
+Subject: Job 1042 (cassava-gwas) finished after 2:14:09
+
+Your job 1042 (cassava-gwas) finished.
+
+  State:      COMPLETED (exit code 0:0)
+  Run time:   2:14:09 of 1-12:00:00
+  CPU cores:  16 reserved, 3.8 used on average
+  Memory:     64.0 GB reserved, 9.2 GB used at most
+  Account:    genomics2026
+  Partition:  batch
+
+Advice for next time:
+  * You asked for 16 CPU cores but the job used about 3.8 on average (24%). Ask for 5 next time
+    (--cpus-per-task=5), or make sure the program uses the cores (e.g. a threads option set to
+    $SLURM_CPUS_PER_TASK). Smaller requests start sooner and leave room for others.
+  * You asked for 64.0 GB of memory and the job used at most 9.2 GB. --mem=12G would be enough.
+  * The job finished in 2:14:09 of the 1-12:00:00 it asked for. A shorter --time helps it start sooner
+    when the computer is busy.
+```
+
+This is the most effective way to teach fair use: people see what they wasted, and the computer gets less crowded.
+
+**Set up.** In `.env`, give the university's mail server, then `sudo ./manage.sh restart` and send a test:
+
+```bash
+SMTP_HOST=smtp.office365.com      # or smtp.gmail.com, or the campus relay
+SMTP_PORT=587
+SMTP_SECURITY=starttls            # ssl for port 465; none for a relay inside the campus network
+SMTP_USER=research-computing@umu.ac.ug
+SMTP_PASSWORD=...                 # an app password if the account uses two-factor sign-in
+SMTP_FROM=Research Computing <research-computing@umu.ac.ug>
+```
+
+```bash
+sudo ./manage.sh mail-test you@umu.ac.ug
+```
+
+E-mails go to the address people sign in with. A job can send them elsewhere with `#SBATCH --mail-user=...`, or
+ask for more with `#SBATCH --mail-type=BEGIN,END,FAIL`. Portal sessions (JupyterLab, RStudio …) never send e-mails.
+People who don't want them create an empty `~/.no-job-emails` file. `JOB_EMAILS=off` in `.env` sends e-mails
+only for jobs that ask with `--mail-type`. What was sent, or why not, is logged in the controller's
+`/var/log/slurm/mail.log` (`sudo docker compose exec controller tail /var/log/slurm/mail.log`).
 
 ## Storage
 
@@ -205,9 +253,62 @@ real GPUs for version 1.0.
 | `/projects/<name>` | volume `research-portal_projects` | yes |
 | `/scratch` | volume `research-portal_scratch`, or a fast disk: `SCRATCH_DIR=/data/scratch` in `.env` | no |
 
-To keep home folders on a separate disk or a NAS, stop the portal, move the volume's data and bind-mount the new
-location instead (`docker volume inspect research-portal_home` shows where it is). There are no disk quotas in
-1.0; `sudo du -sh /var/lib/docker/volumes/research-portal_home/_data/* | sort -h | tail` finds the biggest users.
+To keep home folders, project folders and accounts on a separate disk, an NFS share or a NAS, set `HOME_PATH`,
+`PROJECTS_PATH` and `ACCOUNTS_PATH` in `.env` to folders there. To move existing data, stop the portal
+(`sudo ./manage.sh stop`), copy it from the volumes (`docker volume inspect research-portal_home` shows where they
+are) with `sudo rsync -aHAX`, set the paths and start again. Keep owners and permissions: the files belong to the
+portal's account numbers (20100 and up), not to accounts on the host. There are no disk quotas yet;
+`sudo du -sh <home folder>/* | sort -h | tail` finds the biggest users.
+
+## Adding compute servers
+
+One server runs everything to start with (`node1`). When people wait too long, add compute servers: each runs only
+the node image, and the scheduler sends sessions and jobs to whichever server has room. You need:
+
+* **Shared storage.** `/home`, `/projects` and the account files must be the same on every server. Use an NFS
+  share or a NAS, mounted at the same place on the main server and on every compute server, and set
+  `HOME_PATH`, `PROJECTS_PATH` and `ACCOUNTS_PATH` in the main server's `.env` (see [Storage](#storage)). Mount
+  it with the `hard` option and keep root squashing off for those folders (the portal creates home folders as
+  root).
+* **Network.** Compute servers connect to the main server's scheduler on TCP port **6817**. The main server and the
+  portal connect to compute servers on port **6818** (Slurm) and to the ports of people's sessions (**1024–65535**).
+  Allow only these servers to each other in the firewalls, preferably on a private network.
+* **The same processor type** as the main server is simplest; mixing x86_64 and ARM works, but RStudio is then
+  hidden.
+
+Steps:
+
+1. On the main server, in `.env`: `SLURM_BIND=0.0.0.0` (or the main server's private address) and
+   `CONTROLLER_ADDRESS=<main server's private address>`. Then `sudo ./manage.sh restart`.
+2. Add the server, with what it should offer to jobs. Leave a few GB of memory and a core for the system:
+
+   ```bash
+   sudo ./manage.sh node add node2 10.10.4.12 --cpus 62 --memory-gb 240 --gpus 2
+   ```
+
+   This registers `node2`, restarts the scheduler (running jobs keep running) and creates `nodes/node2/`.
+3. Copy that folder to the new server. It holds the scheduler's shared key, so copy it securely and delete it here
+   afterwards:
+
+   ```bash
+   sudo scp -r nodes/node2 admin@10.10.4.12:~/
+   sudo rm -r nodes/node2
+   ```
+
+4. On the new server (Docker installed, shared storage mounted):
+
+   ```bash
+   cd ~/node2
+   sudo docker compose -f docker-compose.node.yml --env-file node.env up -d
+   # with NVIDIA GPUs:
+   sudo docker compose -f docker-compose.node.yml -f docker-compose.node-gpu.yml --env-file node.env up -d
+   ```
+
+5. Back on the main server, `sudo ./manage.sh node list` shows `node2` as `idle` within a minute.
+
+Updates: on each compute server set the new `PORTAL_VERSION` in `node.env` and run the same `up -d` command with
+`pull` first (`sudo docker compose -f docker-compose.node.yml --env-file node.env pull`). To retire a server:
+`sudo ./manage.sh node remove node2`, then stop it there with `down`.
 
 ## Backups
 
@@ -232,8 +333,8 @@ not survive a disk failure. Restoring stops running sessions and jobs.
 ```bash
 cd /opt/research-portal
 sudo ./manage.sh backup
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.1.0 get-kit   # new kit files
-# compare .env with the new .env.example; set PORTAL_VERSION=1.1.0 in .env
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.2.0 get-kit   # new kit files
+# compare .env with the new .env.example; set PORTAL_VERSION=1.2.0 in .env
 sudo ./manage.sh update
 ```
 
@@ -269,6 +370,8 @@ With an e-mail address in `CADDY_TLS`, Caddy gets a free Let's Encrypt certifica
 | A session stays "Queued" | The server is full or the person is at their limit. `sudo ./manage.sh jobs`; the REASON column says why (`Resources`, `QOSMaxCpuPerUserLimit`, …) |
 | A session starts and stops at once | Open the session's link on the "My Interactive Sessions" page, or read `~/ondemand/data/sys/dashboard/batch_connect/sys/<app>/output/<id>/output.log` in the person's home |
 | `status` says the compute node is `drain` or `down` | `sudo ./manage.sh logs node1`, fix the cause, then `sudo ./manage.sh node resume` |
+| An extra compute server stays `down` | On it: `sudo docker compose -f docker-compose.node.yml --env-file node.env logs`. Usually the firewall (ports 6817/6818), a different `munge.key`, or the clocks differ (use NTP). Then `sudo ./manage.sh node resume node2` |
+| No job e-mails | `sudo ./manage.sh mail-test <address>`; then the controller's `/var/log/slurm/mail.log` |
 | Browser warns about the certificate | See [Certificates](#certificates) |
 | The portal is slow for everyone | `sudo ./manage.sh status` (memory, disk); `docker stats` shows which container is busy |
 | Changed `.env` but nothing happened | `sudo ./manage.sh restart` |

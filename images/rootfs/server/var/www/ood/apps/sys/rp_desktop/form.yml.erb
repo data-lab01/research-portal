@@ -1,0 +1,42 @@
+<%- require "yaml"; l = (YAML.load_file("/etc/rp/limits.yml") rescue {}) || {} -%>
+---
+cluster: "campus"
+form:
+  - bc_num_hours
+  - rp_cpus
+  - rp_memory
+<%- if l["gpus"].to_i > 0 -%>
+  - rp_gpus
+<%- end -%>
+attributes:
+  bc_num_hours:
+    label: "Hours"
+    value: 2
+    min: 1
+    max: <%= l["interactive_max_hours"] || 8 %>
+    step: 1
+    help: "The session stops after this time. Save your work often."
+  rp_cpus:
+    widget: "number_field"
+    label: "CPU cores"
+    value: 1
+    min: 1
+    max: <%= l["max_cpus"] || 16 %>
+    step: 1
+    help: "Students may use up to <%= l["student_max_cpus"] || 4 %> cores at a time. Most notebooks need 1 or 2."
+  rp_memory:
+    widget: "number_field"
+    label: "Memory (GB)"
+    value: 2
+    min: 1
+    max: <%= l["max_memory_gb"] || 64 %>
+    step: 1
+    help: "If your work runs out of memory it stops; ask for a little more than you need."
+  rp_gpus:
+    widget: "select"
+    label: "GPUs"
+    options:
+<%- (0..l["gpus"].to_i).each do |n| -%>
+      - ["<%= n %>", "<%= n %>"]
+<%- end -%>
+    help: "Only for work that uses a GPU (deep learning, some simulations)."

@@ -37,7 +37,7 @@ folder for course materials.
 ## Software
 
 Python 3 (pandas, NumPy, SciPy, scikit-learn, matplotlib, seaborn, statsmodels, sympy), R with R Markdown, Quarto
-through RStudio, LaTeX (basic) and pandoc, Git, VS Code. Students can install extra Python and R packages for
+through RStudio, LaTeX (basic) and pandoc, Git, VS Code, and a Linux desktop for programs with windows. Students can install extra Python and R packages for
 themselves (see the student guide). If the whole class needs a package, ask the ICT team to add it to the image:
 it is then ready for everyone at once (see `CUSTOMISING.md`).
 

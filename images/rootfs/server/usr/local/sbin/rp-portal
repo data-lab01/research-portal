@@ -16,9 +16,9 @@ node_arch=$(cat /etc/ssh/rp-node-keys/arch 2>/dev/null || uname -m)
 if [ "$node_arch" != x86_64 ]; then
   rm -rf /var/www/ood/apps/sys/rp_rstudio
   pinned_rstudio=""
-  app_list="**JupyterLab** or **VS Code**"
+  app_list="**JupyterLab**, **VS Code** or the **Desktop**"
 else
-  app_list="**JupyterLab**, **RStudio** or **VS Code**"
+  app_list="**JupyterLab**, **RStudio**, **VS Code** or the **Desktop**"
   pinned_rstudio="  - sys/rp_rstudio"
 fi
 
@@ -102,6 +102,11 @@ v2:
     basic:
       script_wrapper: |
         %s
+    vnc:
+      script_wrapper: |
+        export PATH="/usr/local/bin:/usr/bin:\$PATH"
+        %s
+      websockify_cmd: "/usr/bin/websockify"
 CONF
 
 # ---- limits shown in the app forms (the scheduler enforces them)
@@ -125,6 +130,7 @@ pinned_apps:
   - sys/rp_jupyter
 $pinned_rstudio
   - sys/rp_vscode
+  - sys/rp_desktop
   - sys/shell
   - sys/files
   - sys/myjobs
@@ -145,7 +151,7 @@ en:
   dashboard:
     welcome_html: |
       <div class="rp-welcome">%{logo_img_tag}<div><h1>Research Computing</h1>
-      <p class="lead">$html_inst · $(printf "%s" "$app_list" | tr -d "*" | sed "s/ or /, /"), files and a terminal in your browser, with a fair-share job scheduler.</p></div></div>
+      <p class="lead">$html_inst · $(printf "%s" "$app_list" | tr -d "*" | sed "s/ or the Desktop/, a Linux desktop/; s/ or /, /"), files and a terminal in your browser, with a fair-share job scheduler.</p></div></div>
 CONF
 [ -f /campus-branding/logo.png ] && cp /campus-branding/logo.png /var/www/ood/public/rp-logo.png \
   && sed -i 's#/public/rp-logo.svg#/public/rp-logo.png#' /etc/ood/config/ondemand.d/rp.yml

@@ -3,7 +3,7 @@
 name: research-portal
 
 x-server: &server
-  image: ${PORTAL_IMAGE:-wamarobert/research-portal}:${PORTAL_VERSION:-1.0.0}
+  image: ${PORTAL_IMAGE:-wamarobert/research-portal}:${PORTAL_VERSION:-1.1.0}
   restart: unless-stopped
   env_file: .env
 
@@ -33,19 +33,22 @@ services:
       - munge:/etc/munge
       - slurm-conf:/etc/slurm
       - slurm-state:/var/spool/slurmctld
-      - accounts:/accounts
-      - home:/home
-      - projects:/projects
+      - ${ACCOUNTS_PATH:-accounts}:/accounts
+      - ${HOME_PATH:-home}:/home
+      - ${PROJECTS_PATH:-projects}:/projects
       - dex-config:/dex
       - ./out:/out
       - ./branding:/campus-branding:ro
+    ports:
+      # the scheduler port, for extra compute servers (SLURM_BIND=0.0.0.0 in .env; see docs/ADMIN-GUIDE.md)
+      - "${SLURM_BIND:-127.0.0.1}:6817:6817"
     healthcheck:
       test: ["CMD", "test", "-f", "/run/rp-ready"]
       interval: 10s
       retries: 60
 
   node1:   # compute node: runs the jobs, notebooks and sessions
-    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.0.0}
+    image: ${NODE_IMAGE:-wamarobert/research-portal-node}:${PORTAL_VERSION:-1.1.0}
     restart: unless-stopped
     command: ["node"]
     hostname: node1
@@ -56,9 +59,9 @@ services:
       - slurm-conf:/etc/slurm:ro
       - node-keys:/etc/ssh/rp-keys
       - node-spool:/var/spool/slurmd
-      - accounts:/accounts:ro
-      - home:/home
-      - projects:/projects
+      - ${ACCOUNTS_PATH:-accounts}:/accounts:ro
+      - ${HOME_PATH:-home}:/home
+      - ${PROJECTS_PATH:-projects}:/projects
       - ${SCRATCH_DIR:-scratch}:/scratch
     ulimits:
       memlock: -1
@@ -74,9 +77,9 @@ services:
       - munge:/etc/munge
       - slurm-conf:/etc/slurm:ro
       - node-keys:/etc/ssh/rp-node-keys:ro
-      - accounts:/accounts:ro
-      - home:/home
-      - projects:/projects
+      - ${ACCOUNTS_PATH:-accounts}:/accounts:ro
+      - ${HOME_PATH:-home}:/home
+      - ${PROJECTS_PATH:-projects}:/projects
       - ./branding:/campus-branding:ro
 
   dex:   # sign-in: local passwords and/or the university's single sign-on

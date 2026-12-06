@@ -1,6 +1,6 @@
 # Student guide
 
-The research computer gives you JupyterLab, RStudio and VS Code in your web browser, running on the university's
+The research computer gives you JupyterLab, RStudio, VS Code and a Linux desktop in your web browser, running on the university's
 servers. Nothing to install, and your files are kept between sessions.
 
 ## Signing in
@@ -34,6 +34,14 @@ If your session stays "Queued", the computer is busy or you already have session
 4 cores at a time). Delete a session you no longer need, or wait.
 
 ![Starting a session](images/session-form.png)
+
+## The Linux desktop
+
+Some programs have windows rather than a notebook or a command line. Click **Desktop**, choose the hours, cores
+and memory, **Launch**, then **Launch Desktop**: a full Linux desktop opens in a new tab, with a file manager
+(your home folder), a terminal, a text editor and Firefox. Copy and paste between your computer and the desktop
+through the clipboard in the side panel (the small arrow on the left edge). Closing the tab does not stop the
+desktop; **Delete** the session when you finish.
 
 ## Your files
 
@@ -72,7 +80,8 @@ python3 --version    # or: R --version
 ## Long calculations
 
 A calculation that runs for hours does not need an open browser: write it as a script and submit it as a **batch
-job** (Jobs → Job Composer). Your lecturer or the researcher guide explains how.
+job** (Jobs → Job Composer). Your lecturer or the researcher guide explains how. When the job finishes you may
+get an e-mail saying how much of the computer it used, with tips for asking for the right amount next time.
 
 ## Fair use
 

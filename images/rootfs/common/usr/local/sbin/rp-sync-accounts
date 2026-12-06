@@ -15,4 +15,28 @@ for f in passwd group shadow; do
     mv -f "$new" "/etc/$f"; changed=1
   else rm -f "$new"; fi
 done
+# extra compute servers: "nodeN -> address" in /etc/hosts, so the portal can reach sessions on them
+if [ -f "$A/nodes.tsv" ]; then
+  block="# rp-nodes begin"
+  while read -r name addr; do
+    [ -n "$name" ] || continue
+    ip=$(getent ahostsv4 "$addr" 2>/dev/null | awk 'NR==1 {print $1}')
+    if [ -n "$ip" ]; then block="$block"$'\n'"$ip $name"; fi
+  done < "$A/nodes.tsv"
+  block="$block"$'\n'"# rp-nodes end"
+  current=$(sed -n '/^# rp-nodes begin$/,/^# rp-nodes end$/p' /etc/hosts)
+  if [ "$current" != "$block" ]; then
+    base=$(sed '/^# rp-nodes begin$/,/^# rp-nodes end$/d' /etc/hosts)
+    printf '%s\n%s\n' "$base" "$block" > /etc/hosts     # in place: Docker bind-mounts this file
+  fi
+fi
+# controller: who has opted out of job e-mails (~/.no-job-emails). Home folders are private, so root collects the
+# names for the scheduler, which runs as the slurm user.
+if [ -f /etc/slurm/job_submit.lua ] && [ -d /home ]; then
+  optout=$(for f in /home/*/.no-job-emails; do [ -e "$f" ] && basename "$(dirname "$f")"; done 2>/dev/null | sort || true)
+  if [ "$optout" != "$(cat /run/rp-no-job-emails 2>/dev/null)" ]; then
+    printf '%s\n' "$optout" | grep . > /run/rp-no-job-emails.new || true
+    chmod 644 /run/rp-no-job-emails.new; mv /run/rp-no-job-emails.new /run/rp-no-job-emails
+  fi
+fi
 [ "$changed" = 1 ] && [ "${1:-}" = -v ] && echo "rp-sync-accounts: accounts updated" || true

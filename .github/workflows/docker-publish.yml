@@ -14,7 +14,10 @@ jobs:
       - name: Check shell scripts
         run: |
           bash -n install.sh manage.sh sync-kit.sh
-          for f in images/rootfs/*/usr/local/sbin/*; do bash -n "$f"; done
+          for f in images/rootfs/*/usr/local/sbin/* images/rootfs/node/usr/local/bin/*; do
+            if head -1 "$f" | grep -q python; then python3 -m py_compile "$f"; else bash -n "$f"; fi
+          done
+          python3 -m py_compile images/rootfs/server/usr/local/bin/rp
           sh -n images/get-kit
       - name: Check the compose file
         run: |
@@ -22,7 +25,9 @@ jobs:
           sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=x/; s/^OIDC_CLIENT_SECRET=.*/OIDC_CLIENT_SECRET=x/; s/^OIDC_CRYPTO_PASSPHRASE=.*/OIDC_CRYPTO_PASSPHRASE=x/' .env
           docker compose config -q
           docker compose -f docker-compose.yml -f docker-compose.gpu.yml config -q
-      - name: Unit tests (administration tool)
+          printf 'NODE_NAME=node2\nCONTROLLER_ADDRESS=10.0.0.1\nHOME_PATH=/srv/home\nPROJECTS_PATH=/srv/projects\nACCOUNTS_PATH=/srv/accounts\n' > node.env
+          docker compose -f docker-compose.node.yml -f docker-compose.node-gpu.yml --env-file node.env config -q
+      - name: Unit tests (administration tool, job e-mails)
         run: |
           ./sync-kit.sh
           docker build --target test images

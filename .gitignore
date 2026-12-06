@@ -7,3 +7,5 @@ backups/
 images/kit/
 *.previous
 .DS_Store
+nodes/
+__pycache__/

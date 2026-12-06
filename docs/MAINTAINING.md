@@ -6,6 +6,7 @@ For whoever builds the images and releases new versions, or wants to change how 
 
 ```
 docker-compose.yml        the services; docker-compose.gpu.yml adds NVIDIA GPUs to node1
+docker-compose.node.yml   an extra compute server (node2 …); docker-compose.node-gpu.yml adds its GPUs
 Caddyfile                 HTTPS front door: /dex/* to Dex, everything else to the portal
 .env.example              every setting, explained
 install.sh, manage.sh     the installer and the everyday administration script
@@ -18,7 +19,7 @@ images/
   tests/test_rp.py        unit tests, run during the build
   rootfs/common/          entrypoint and account sync, in both images
   rootfs/server/          portal + controller: rp tool, Open OnDemand config, apps, public pages, sign-in theme
-  rootfs/node/            compute node start script
+  rootfs/node/            compute node start script, vncserver wrapper (Desktop app)
 docs/                     guides
 ```
 
@@ -51,6 +52,17 @@ docs/                     guides
   plugin (no CPU pinning), and `JobAcctGatherParams=OverMemoryKill` for memory limits. `slurmd` loads the user's
   login environment inside new PID/mount namespaces, which Docker forbids without extra privileges; the patch in
   `images/patches/` makes it fall back to `fork`, as Slurm already does where namespaces are switched off.
+* **Job e-mails**: `MailProg=/usr/local/sbin/rp-mail` (Python). Slurm calls it as `SlurmUser`; it forks, waits
+  `MAIL_DELAY_SECONDS` (20) for accounting to record the job's final numbers, reads them with `sacct`, writes the
+  efficiency advice and sends through `SMTP_*` (from `/etc/rp/mail.conf`, generated from `.env`). Addresses come
+  from `/accounts/emails`, written by `rp`. `job_submit.lua` turns on END and FAIL for batch jobs that asked for
+  nothing (not for jobs named `sys/dashboard/…`, the portal's sessions).
+* **Extra compute servers**: `rp node add` writes `/accounts/nodes.json`; the controller turns it into `NodeName`
+  lines and the partitions' node lists at start. Slurm runs "configless" (`SlurmctldParameters=enable_configless`):
+  an extra server's `slurmd --conf-server <controller>:6817` downloads the configuration, so it only needs the
+  munge key. `rp-sync-accounts` adds `nodeN` to `/etc/hosts` in the portal so its proxy can reach sessions.
+* **Desktop**: Open OnDemand's `vnc` template; `rootfs/node/usr/local/bin/vncserver` adapts TigerVNC 1.15 (which
+  starts through a session wrapper and rejects `-log`) to what the template expects.
 * **Fair share**: `priority/multifactor` with a 7-day half-life; accounts `students`, `staff`, `research` (parent
   of the project accounts); QOS `student` and `staff` carry the per-person limits. `rp setup` (run at every
   controller start) applies the values from `.env`.
@@ -71,11 +83,11 @@ secrets, and `PORTAL_IMAGE=research-portal`, `NODE_IMAGE=research-portal-node`, 
 Releasing (multi-architecture):
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 --target server -t wamarobert/research-portal:1.0.1 --push images
-docker buildx build --platform linux/amd64,linux/arm64 --target node -t wamarobert/research-portal-node:1.0.1 --push images
+docker buildx build --platform linux/amd64,linux/arm64 --target server -t wamarobert/research-portal:1.1.1 --push images
+docker buildx build --platform linux/amd64,linux/arm64 --target node -t wamarobert/research-portal-node:1.1.1 --push images
 ```
 
-or push a tag `v1.0.1`: the GitHub workflow builds and pushes both images when the repository has the
+or push a tag `v1.1.1`: the GitHub workflow builds and pushes both images when the repository has the
 `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. Update the version in `install.sh`, `get-kit`,
 `.env.example` (`PORTAL_VERSION`), `docker-compose.yml` defaults, the docs and `CHANGELOG.md`.
 
@@ -102,3 +114,7 @@ or push a tag `v1.0.1`: the GitHub workflow builds and pushes both images when t
 8. `manage.sh project create` + `add`; the member sees `/projects/<name>` in a new session.
 9. A request above the student limit waits with reason `QOSMaxCpuPerUserLimit`.
 10. `manage.sh backup`, `restore`; `manage.sh update`; `get-kit` into an existing folder keeps `.env` and branding.
+11. Desktop app: launch, open, a terminal on the desktop works, no pop-ups.
+12. Job e-mails against a test mail server (e.g. Mailpit): a batch job that wastes cores gets advice; a portal session
+    sends nothing; `~/.no-job-emails` stops them; `manage.sh mail-test` works.
+13. A second compute server (`node add`, then the node compose file): it becomes `idle`, takes jobs and sessions.

@@ -1,5 +1,5 @@
 """Unit tests for the Research Computing Portal administration tool (run during the image build)."""
-import importlib.machinery, importlib.util, json, os, subprocess, tempfile, unittest
+import importlib.machinery, importlib.util, json, os, subprocess, tempfile, types, unittest
 from unittest import mock
 
 loader = importlib.machinery.SourceFileLoader("rp", os.environ.get("RP_TOOL", "/usr/local/bin/rp"))
@@ -66,6 +66,20 @@ class Files(unittest.TestCase):
         shadow = self.read("shadow")
         self.assertIn("gnamuli:*:", shadow)                               # '*' = no password, but not locked
         self.assertEqual(os.stat(os.path.join(self.tmp.name, "shadow")).st_mode & 0o777, 0o600)
+        self.assertIn("gnamuli gnamuli@example.ac.ug", self.read("emails"))   # for job e-mails
+
+    def test_extra_nodes(self):
+        args = lambda **k: types.SimpleNamespace(**{"action": "add", "name": "node2", "address": "10.10.4.12", "cpus": 32,
+                                        "memory_gb": 120, "gpus": 2, **k})
+        rp.cmd_node(args())
+        nodes = json.loads(self.read("nodes.json"))
+        self.assertEqual(nodes["node2"]["memory_mb"], 122880)
+        self.assertIn("node2 10.10.4.12", self.read("nodes.tsv"))
+        for bad in (dict(name="node1"), dict(name="gpu7"), dict(name="node3", address="10.0.0.1; rm -rf /")):
+            with self.assertRaises(SystemExit):
+                rp.cmd_node(args(**bad))
+        rp.cmd_node(args(action="remove"))
+        self.assertEqual(json.loads(self.read("nodes.json")), {})
 
     def test_dex_local_passwords(self):
         with mock.patch.object(rp, "write_dex_theme"):
@@ -144,3 +158,62 @@ class UserMap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+mail_loader = importlib.machinery.SourceFileLoader("rpmail", os.environ.get("RP_MAIL", "/usr/local/sbin/rp-mail"))
+mail_spec = importlib.util.spec_from_loader("rpmail", mail_loader)
+rpmail = importlib.util.module_from_spec(mail_spec)
+mail_loader.exec_module(rpmail)
+
+
+class JobEmails(unittest.TestCase):
+    def job(self, **k):
+        j = {"JobID": "42", "JobName": "fit-model", "State": "COMPLETED", "ExitCode": "0:0", "CPUs": 8,
+             "Elapsed_s": 3600, "TotalCPU_s": 3600 * 7.5, "Timelimit_s": 4 * 3600, "ReqMem_MiB": 16384,
+             "MaxRSS_MiB": 12000, "Account": "genomics", "Partition": "batch"}
+        j.update(k)
+        return j
+
+    def test_slurm_units(self):
+        self.assertEqual(rpmail.seconds("1-02:03:04"), 93784)
+        self.assertEqual(rpmail.seconds("05:30.250"), 330)
+        self.assertEqual(rpmail.seconds("UNLIMITED"), 0)
+        self.assertAlmostEqual(rpmail.mebibytes("2G"), 2048)
+        self.assertAlmostEqual(rpmail.mebibytes("1536K"), 1.5)
+
+    def test_well_sized_job(self):
+        self.assertEqual(rpmail.advice(self.job()), ["Well sized: the job used its CPUs and memory sensibly."])
+
+    def test_unused_cores_and_memory(self):
+        tips = " ".join(rpmail.advice(self.job(TotalCPU_s=3600 * 1.1, MaxRSS_MiB=2000)))
+        self.assertIn("--cpus-per-task=2", tips)
+        self.assertIn("--mem=3G", tips)
+
+    def test_out_of_memory(self):
+        tips = " ".join(rpmail.advice(self.job(State="OUT_OF_MEMORY", MaxRSS_MiB=16384)))
+        self.assertIn("ran out of memory", tips)
+        self.assertIn("--mem=24G", tips)
+
+    def test_timeout_and_message(self):
+        subject, text = rpmail.compose({"PORTAL_HOST": "research.example.ac.ug", "INSTITUTION_NAME": "Example U"},
+                                       self.job(State="TIMEOUT", Elapsed_s=4 * 3600), "", "Time limit reached")
+        self.assertEqual(subject, "Job 42 (fit-model) reached its time limit after 4:00:00")
+        self.assertIn("time limit (4:00:00)", text)
+        self.assertIn("https://research.example.ac.ug/pun/sys/dashboard/activejobs", text)
+
+    def test_failed_and_started(self):
+        subject, text = rpmail.compose({}, self.job(State="FAILED", ExitCode="1:0", Elapsed_s=0, TotalCPU_s=0), "", "Failed")
+        self.assertEqual(subject, "Job 42 (fit-model) failed after 0:00:00")
+        self.assertIn("exit code 1:0", text)
+        self.assertIn("slurm-42.out", text)
+        subject, _ = rpmail.compose({}, self.job(State="RUNNING", NodeList="node2"), "", "Began")
+        self.assertEqual(subject, "Job 42 (fit-model) has started")
+
+    def test_recipient(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("gnamuli gnamuli@example.ac.ug\n")
+        with mock.patch.object(rpmail, "EMAILS", f.name):
+            self.assertEqual(rpmail.recipient_address("gnamuli", "gnamuli"), "gnamuli@example.ac.ug")
+            self.assertEqual(rpmail.recipient_address("me@other.org", "gnamuli"), "me@other.org")
+            self.assertEqual(rpmail.recipient_address("nobody", "nobody"), "")
+        os.unlink(f.name)

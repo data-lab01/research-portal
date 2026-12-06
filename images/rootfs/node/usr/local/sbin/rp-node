@@ -4,6 +4,17 @@ set -euo pipefail
 ROLE=node
 . /usr/local/sbin/rp-common
 
+NODE_NAME=${NODE_NAME:-node1}
+# an extra compute server (node2, node3 ...) joins the controller over the network: the munge key comes from a file
+# copied from the main server, and the Slurm configuration from the controller itself ("configless" Slurm)
+JOINED=""
+if [ -n "${CONTROLLER_ADDRESS:-}" ]; then
+  JOINED=yes
+  [ -s /etc/munge-key/munge.key ] || { log "munge.key is missing (copy it from the main server, see docs)"; exit 1; }
+  install -o munge -g munge -m 0400 /etc/munge-key/munge.key /etc/munge/munge.key
+  chown munge:munge /etc/munge; chmod 0700 /etc/munge
+fi
+
 # SSH host keys are kept in a volume, so the portal's shell trusts this node across restarts
 mkdir -p /etc/ssh/rp-keys
 [ -f /etc/ssh/rp-keys/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/rp-keys/ssh_host_ed25519_key
@@ -17,12 +28,22 @@ UsePAM no
 X11Forwarding no
 PrintMotd no
 CONF
-/usr/sbin/sshd
-log "sshd started"
+if [ -z "$JOINED" ]; then
+  /usr/sbin/sshd
+  log "sshd started"
+fi
 
 # /scratch: fast temporary space for everyone (like /tmp: people can only delete their own files)
 mkdir -p /scratch && chmod 1777 /scratch
 
-wait_for_file /etc/slurm/slurm.conf "the Slurm configuration from the controller"
-start_munge
-exec /usr/sbin/slurmd -D -N node1
+start_munge_and_slurmd() {
+  if [ -n "$JOINED" ]; then
+    start_munge
+    log "joining the controller at ${CONTROLLER_ADDRESS} as ${NODE_NAME}"
+    exec /usr/sbin/slurmd -D -N "$NODE_NAME" --conf-server "${CONTROLLER_ADDRESS}:6817"
+  fi
+  wait_for_file /etc/slurm/slurm.conf "the Slurm configuration from the controller"
+  start_munge
+  exec /usr/sbin/slurmd -D -N "$NODE_NAME"
+}
+start_munge_and_slurmd

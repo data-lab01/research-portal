@@ -1,19 +1,47 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" alt="" width="84">
+
 # Research Computing Portal
 
-**A web portal to the university's own computing power.** Students and researchers sign in with a browser and get
-JupyterLab, RStudio, VS Code, a terminal and their files, plus a job scheduler that shares one server, or a few,
-fairly between everyone. No installing software, no command line needed to start.
+**A web portal to the university's own computing power.**<br>
+JupyterLab, RStudio, VS Code, a Linux desktop, a terminal and files in the browser, plus a scheduler that shares
+the servers fairly between students, staff and research projects.
 
-Built on [Open OnDemand](https://openondemand.org) (widely used by universities for their research computers)
-and the [Slurm](https://slurm.schedmd.com) scheduler, packaged with Docker so a university ICT team can run it on
-one ordinary server.
+[![Release](https://img.shields.io/github/v/release/data-lab01/research-portal?label=release&color=1f6feb)](https://github.com/data-lab01/research-portal/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/data-lab01/research-portal/docker-publish.yml?branch=main&label=build%20%26%20tests)](https://github.com/data-lab01/research-portal/actions/workflows/docker-publish.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Docker pulls](https://img.shields.io/docker/pulls/wamarobert/research-portal?logo=docker&logoColor=white)](https://hub.docker.com/r/wamarobert/research-portal)
+[![Image size](https://img.shields.io/docker/image-size/wamarobert/research-portal-node/latest?label=node%20image&logo=docker&logoColor=white)](https://hub.docker.com/r/wamarobert/research-portal-node)
+<br>
+[![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-informational)](https://hub.docker.com/r/wamarobert/research-portal/tags)
+[![Open OnDemand](https://img.shields.io/badge/Open%20OnDemand-4.2.5-0b5394)](https://openondemand.org)
+[![Slurm](https://img.shields.io/badge/Slurm-26.05.6-2e7d32)](https://slurm.schedmd.com)
+[![Rocky Linux](https://img.shields.io/badge/base-Rocky%20Linux%209-10b981?logo=rockylinux&logoColor=white)](https://rockylinux.org)
+[![Docs](https://img.shields.io/badge/docs-guides-8250df)](docs/README.md)
+
+[Quick start](#quick-start) ·
+[Features](#what-people-get) ·
+[Documentation](#documentation) ·
+[Scaling out](#scaling-out) ·
+[Changelog](CHANGELOG.md) ·
+[Security](SECURITY.md)
+
+</div>
+
+---
+
+Built on [Open OnDemand](https://openondemand.org), the portal many universities use for their research
+computers, and the [Slurm](https://slurm.schedmd.com) scheduler. It is packaged with Docker so a university ICT
+team can run it on one ordinary server and add more servers later. Nothing to install for students, and no
+command line needed to start.
 
 Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool suite
-([JupyterHub](https://github.com/data-lab01/classroom-jupyterhub),
-[Identity](https://github.com/data-lab01/classroom-identity),
-[GitLab](https://github.com/data-lab01/classroom-gitlab),
-[RStudio](https://github.com/data-lab01/classroom-rstudio),
-[Overleaf](https://github.com/data-lab01/classroom-overleaf),
+([JupyterHub](https://github.com/data-lab01/classroom-jupyterhub) ·
+[Identity](https://github.com/data-lab01/classroom-identity) ·
+[GitLab](https://github.com/data-lab01/classroom-gitlab) ·
+[RStudio](https://github.com/data-lab01/classroom-rstudio) ·
+[Overleaf](https://github.com/data-lab01/classroom-overleaf) ·
 [Campus AI](https://github.com/data-lab01/campus-ai))
 
 | Sign in | Dashboard |
@@ -21,6 +49,8 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 | ![Sign-in page](docs/images/signin.png) | ![Dashboard](docs/images/dashboard.png) |
 | JupyterLab | RStudio |
 | ![JupyterLab](docs/images/jupyterlab.png) | ![RStudio](docs/images/rstudio.png) |
+| VS Code | Linux desktop |
+| ![VS Code](docs/images/vscode.png) | ![Linux desktop](docs/images/desktop.png) |
 
 ## What people get
 
@@ -29,9 +59,11 @@ Packaged by **Robert Bakyayita** · MIT License · part of the classroom tool su
 | **JupyterLab** | Python 3 and R notebooks with pandas, NumPy, SciPy, scikit-learn, matplotlib, seaborn, statsmodels |
 | **RStudio** | RStudio Server for R scripts, R Markdown and Quarto (x86_64 servers) |
 | **VS Code** | Visual Studio Code in the browser (code-server), with a terminal |
+| **Linux desktop** | An Xfce desktop in the browser (noVNC) for programs with windows, with a file manager, terminal and Firefox |
 | **Terminal** | A shell on the compute node in the browser: `sbatch`, `squeue`, `git`, `R`, `python` |
 | **Files** | Upload, download, edit and share files; home folders plus shared project folders |
 | **Jobs** | Job Composer and Active Jobs for long calculations that run without a browser |
+| **Job e-mails** | When a batch job ends, an e-mail with what it used against what it asked for, and advice for next time |
 | **Fair sharing** | Limits per person, separate shares for students, staff and research projects; people who used less recently go first |
 | **Accounts** | Bulk accounts from a list of student or staff IDs, with printable slips; or the university's single sign-on |
 
@@ -42,7 +74,7 @@ On a Linux server (Ubuntu 22.04/24.04, Debian 12, Rocky/RHEL 9; x86_64 or ARM64)
 
 ```bash
 sudo mkdir -p /opt/research-portal
-sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.0.0 get-kit
+sudo docker run --rm -v /opt/research-portal:/kit wamarobert/research-portal:1.1.0 get-kit
 cd /opt/research-portal
 sudo bash install.sh
 ```
@@ -79,6 +111,19 @@ software itself needs about 2 GB. Everything else goes to people's sessions and 
 All containers share the home folders (`/home`), project folders (`/projects`) and accounts. The compute node
 uses the whole server by default; GPUs are added with one setting.
 
+## Scaling out
+
+Start on one server. When it is full, add compute servers, each running only the node image:
+
+```bash
+sudo ./manage.sh node add node2 10.10.4.12 --cpus 64 --memory-gb 250 --gpus 2
+# copy the folder it prints (nodes/node2) to the new server, then on that server:
+sudo docker compose -f docker-compose.node.yml --env-file node.env up -d
+```
+
+The scheduler sends sessions and jobs to whichever server has room. All servers share `/home`, `/projects` and the
+account files over NFS or a NAS. See [Adding compute servers](docs/ADMIN-GUIDE.md#adding-compute-servers).
+
 ## Documentation
 
 | For | Read |
@@ -90,21 +135,21 @@ uses the whole server by default; GPUs are added with one setting.
 | Branding | [docs/CUSTOMISING.md](docs/CUSTOMISING.md): logo, colours, welcome text, software, apps |
 | Maintainers | [docs/MAINTAINING.md](docs/MAINTAINING.md): how the images are built, upgrading Open OnDemand and Slurm |
 
-## Status and limits of version 1.0
+## Status
 
-* Tested end to end on Docker: sign-in, dashboard, JupyterLab, VS Code, terminal, batch jobs, fair-share limits,
-  accounts, projects, backup and restore (ARM64), and RStudio (x86_64). RStudio is offered only when the compute
-  node is x86_64 (RStudio Server is not made for ARM on RHEL 9).
-* Not yet tested on real hardware: NVIDIA GPUs, and single sign-on against a real identity provider. Both are
-  configured the standard way; please report problems.
-* One compute node (the same server). Adding more servers is planned (see [CHANGELOG.md](CHANGELOG.md)).
-* Inside Docker, Slurm reserves CPUs for each job but cannot pin processes to them; memory limits are enforced by
-  stopping jobs that use more than they asked for. Fine for teaching and shared research servers; a cluster of
-  dedicated machines should use a bare-metal Slurm installation.
+* **Tested end to end on Docker:** sign-in, dashboard, JupyterLab, VS Code, the Linux desktop, terminal, batch
+  jobs, job e-mails, fair-share limits, accounts, projects, a second compute server, backup and restore (ARM64),
+  and RStudio (x86_64). RStudio is offered only when the compute servers are x86_64 (RStudio Server is not made for
+  ARM on RHEL 9).
+* **Not yet tested on real hardware:** NVIDIA GPUs, and single sign-on against a real identity provider. Both are
+  configured the standard way; please [report problems](https://github.com/data-lab01/research-portal/issues).
+* Inside Docker, Slurm reserves CPUs for each job but cannot pin processes to them. Memory limits are enforced by
+  stopping jobs that use more than they asked for. That is fine for teaching and shared research servers; a cluster
+  of dedicated machines should use a bare-metal Slurm installation.
 
 ## Licences
 
 This kit is MIT licensed. It installs unmodified open-source software under its own licences: Open OnDemand (MIT),
 Slurm (GPL-2.0, built from the official source with one small container patch in `images/patches/`), Dex
-(Apache-2.0), JupyterLab (BSD-3), code-server (MIT), RStudio Server (AGPL-3.0), R (GPL-2/3), Caddy (Apache-2.0),
+(Apache-2.0), JupyterLab (BSD-3), code-server (MIT), Xfce (GPL-2.0), TigerVNC (GPL-2.0), noVNC (MPL-2.0), RStudio Server (AGPL-3.0), R (GPL-2/3), Caddy (Apache-2.0),
 MariaDB (GPL-2.0). The Open OnDemand credit stays in the portal footer.

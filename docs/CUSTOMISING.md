@@ -42,14 +42,14 @@ on top of the released one:
 
 ```dockerfile
 # Dockerfile.node (in the install folder)
-FROM wamarobert/research-portal-node:1.0.0
+FROM wamarobert/research-portal-node:1.1.0
 RUN /opt/jupyter/bin/pip install --no-cache-dir geopandas plotly xgboost
 RUN R -q -e 'install.packages(c("tidyverse", "lme4"), repos = "https://cloud.r-project.org", Ncpus = 4)'
 RUN dnf -y install gdal-devel && dnf clean all
 ```
 
 ```bash
-sudo docker build -f Dockerfile.node -t umu/research-portal-node:1.0.0 .
+sudo docker build -f Dockerfile.node -t umu/research-portal-node:1.1.0 .
 ```
 
 and in `.env`: `NODE_IMAGE=umu/research-portal-node` (the version is `PORTAL_VERSION`). Then
@@ -58,7 +58,7 @@ and in `.env`: `NODE_IMAGE=umu/research-portal-node` (the version is `PORTAL_VER
 ## Apps
 
 The apps are standard Open OnDemand "batch connect" apps, in the server image under
-`/var/www/ood/apps/sys/rp_jupyter`, `rp_rstudio` and `rp_vscode` (source: `images/rootfs/server/var/www/ood/apps/sys/`
+`/var/www/ood/apps/sys/rp_jupyter`, `rp_rstudio`, `rp_vscode` and `rp_desktop` (source: `images/rootfs/server/var/www/ood/apps/sys/`
 in the repository). Each has:
 
 | File | What it is |
@@ -69,7 +69,11 @@ in the repository). Each has:
 | `template/script.sh.erb` | What runs on the compute node |
 | `view.html.erb` | The "Open …" button |
 
-To change an app or add your own (e.g. MATLAB, Stata, QGIS through a desktop), copy the folder, edit it, and mount
+The **Desktop** app (`rp_desktop`) uses Open OnDemand's VNC template: TigerVNC and Xfce on the compute node,
+shown in the browser by noVNC. Programs installed on the compute node appear in its Applications menu, which makes
+it the easiest way to offer software with windows (QGIS, MATLAB, Stata, ParaView …) without writing an app.
+
+To change an app or add your own (e.g. a launcher that opens MATLAB on the desktop straight away), copy the folder, edit it, and mount
 it into the portal in a `docker-compose.override.yml`:
 
 ```yaml

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Research Computing Portal: make TigerVNC 1.16's legacy vncserver behave like the TurboVNC-style vncserver that
+# Open OnDemand's VNC template expects:
+#   * "-log FILE" is a TurboVNC option (TigerVNC passes it to Xvnc, which refuses it): it is removed, and FILE
+#     becomes a link to TigerVNC's own log so Open OnDemand can still read it;
+#   * TigerVNC prints "New 'host:1 (user)' desktop is host:1"; Open OnDemand reads the display number from a line
+#     starting with "Desktop", which is added.
+args=() log=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -log) log=$2; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+out=$(/usr/bin/vncserver "${args[@]}" 2>&1); rc=$?
+printf '%s\n' "$out"
+d=$(printf '%s\n' "$out" | sed -n 's/.*desktop is [^:]*:\([0-9][0-9]*\).*/\1/p' | head -1)
+if [ -n "$d" ]; then
+  echo "Desktop 'TigerVNC: $(hostname):$d' started on display $(hostname):$d"
+  [ -n "$log" ] && ln -sf "${HOME}/.vnc/$(hostname):$d.log" "$log"
+fi
+exit $rc

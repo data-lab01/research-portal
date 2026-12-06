@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Research Computing Portal 1.0 -- installer
+#  Research Computing Portal 1.1 -- installer
 #  Packaged by Robert Bakyayita · MIT License
 #
 #  Interactive:   sudo bash install.sh
@@ -15,7 +15,7 @@
 #    --tls     internal|<e-mail>     internal certificate (default) or Let's Encrypt with this e-mail
 # =====================================================================
 set -euo pipefail
-KIT_VERSION="1.0.0"
+KIT_VERSION="1.1.0"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 

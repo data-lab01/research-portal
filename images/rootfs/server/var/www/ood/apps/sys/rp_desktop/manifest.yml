@@ -1,0 +1,9 @@
+---
+name: "Desktop"
+category: "Interactive Apps"
+subcategory: "Desktops"
+role: "batch_connect"
+icon: "fa://desktop"
+description: |
+  A Linux desktop (Xfce) in your browser for point-and-click software: file manager, terminal, text editor,
+  Firefox, and any graphical programs your ICT team has installed.

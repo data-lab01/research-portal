@@ -1,0 +1,18 @@
+name: Idea or request
+description: Something that would make the portal better for your university
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do your users or administrators need?
+      description: Describe the situation and who it is for (students, lecturers, researchers, ICT).
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could the portal help?
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you manage today?

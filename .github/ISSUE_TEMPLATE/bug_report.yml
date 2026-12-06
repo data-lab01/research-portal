@@ -1,0 +1,44 @@
+name: Problem report
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Please do **not** paste passwords, `.env` contents, account slips or people's
+        e-mail addresses. Security problems: see SECURITY.md instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`PORTAL_VERSION` in `.env`"
+      placeholder: "1.1.0"
+    validations: {required: true}
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Server processor
+      options: ["x86_64 (amd64)", "ARM64 (aarch64)"]
+    validations: {required: true}
+  - type: input
+    id: os
+    attributes:
+      label: Server operating system and Docker version
+      placeholder: "Ubuntu 24.04, Docker 29.1"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead. Screenshots help.
+    validations: {required: true}
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `sudo ./manage.sh status`
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: "`sudo ./manage.sh logs portal` (or controller, node1, dex, caddy)"
+      render: text

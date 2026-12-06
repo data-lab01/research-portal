@@ -45,9 +45,9 @@ RUN chmod 755 /usr/local/sbin/rp-*
 # ---------------------------------------------------------------- tests for the administration tool
 FROM base AS test
 COPY rootfs/server/usr/local/bin/rp /usr/local/bin/rp
-COPY rootfs/server/usr/local/sbin/rp-user-map /usr/local/sbin/rp-user-map
+COPY rootfs/server/usr/local/sbin/rp-user-map rootfs/server/usr/local/sbin/rp-mail /usr/local/sbin/
 COPY tests/ /tests/
-RUN chmod 755 /usr/local/bin/rp /usr/local/sbin/rp-user-map && mkdir -p /etc/rp \
+RUN chmod 755 /usr/local/bin/rp /usr/local/sbin/rp-user-map /usr/local/sbin/rp-mail && mkdir -p /etc/rp \
  && python3 -m unittest discover -s /tests -v && touch /tests-passed
 
 # ---------------------------------------------------------------- server: Open OnDemand + Slurm controller + tools
@@ -111,6 +111,10 @@ RUN if [ "$TARGETARCH" = amd64 ]; then \
       && dnf clean all && systemctl disable rstudio-server 2>/dev/null || true; \
       mkdir -p /usr/share/doc/R; \
     else echo "RStudio Server is not available for $TARGETARCH; skipped"; fi
+# Linux desktop in the browser (Xfce through TigerVNC + noVNC) for point-and-click software
+RUN dnf -y install xfce4-session xfce4-panel xfce4-terminal xfwm4 xfdesktop xfce4-settings Thunar mousepad \
+      dbus-x11 tigervnc-server python3-websockify firefox liberation-fonts dejavu-sans-fonts xorg-x11-xauth \
+ && dnf clean all
 # people install extra packages for themselves: "pip install --user ..." in the shared Python environment, and
 # install.packages() in R goes to a personal library in the home folder without asking
 RUN sed -i 's/^include-system-site-packages = false/include-system-site-packages = true/' /opt/jupyter/pyvenv.cfg \
@@ -118,7 +122,7 @@ RUN sed -i 's/^include-system-site-packages = false/include-system-site-packages
       'local({ d <- Sys.getenv("R_LIBS_USER"); if (nzchar(d) && !dir.exists(d)) { dir.create(d, recursive = TRUE, showWarnings = FALSE); .libPaths(c(d, .libPaths())) } })' \
       >> /usr/lib64/R/etc/Rprofile.site
 COPY rootfs/node/ /
-RUN chmod 755 /usr/local/sbin/rp-* && rm -f /etc/ssh/ssh_host_* \
+RUN chmod 755 /usr/local/sbin/rp-* /usr/local/bin/vncserver && rm -f /etc/ssh/ssh_host_* \
  && for f in passwd group shadow; do cp -p /etc/$f /etc/$f.base; done
 LABEL org.opencontainers.image.title="Research Computing Portal compute node" \
       org.opencontainers.image.licenses="MIT" \
